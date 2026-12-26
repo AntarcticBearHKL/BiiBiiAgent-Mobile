@@ -10,9 +10,11 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionService;
@@ -57,7 +59,7 @@ final class AgentEngine {
         new java.util.concurrent.atomic.AtomicLong(1);
     private final SharedPreferences prefs;
     private final Object lock = new Object();
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(new ThreadFactory() {
+    private final ExecutorService worker = Executors.newCachedThreadPool(new ThreadFactory() {
         @Override
         public Thread newThread(Runnable task) {
             Thread thread = new Thread(task, "biibiagent-agent-chat");
@@ -77,10 +79,19 @@ final class AgentEngine {
     private final HashSet<String> chatDetailLoading = new HashSet<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private static final class ChatRun {
+        final String chatId;
+        final AtomicBoolean cancel = new AtomicBoolean(false);
+        volatile AgentLlm.AskHandle askHandle;
+
+        ChatRun(String chatId) {
+            this.chatId = chatId == null ? "" : chatId;
+        }
+    }
+
     private AgentModels.Chat current;
-    private boolean busy;
-    private AtomicBoolean cancelFlag;
-    private volatile AgentLlm.AskHandle askHandle;
+    /** Ordinary chat turns keyed by conversation id so every conversation can keep running in the background. */
+    private final Map<String, ChatRun> activeRuns = new HashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final SidebarAiService sidebar;
     private static AgentEngine shared;
@@ -205,15 +216,34 @@ final class AgentEngine {
         }
     }
 
+    /** Notify listeners for a specific conversation, even when it is no longer focused. */
+    private void notifyChatChanged(AgentModels.Chat chat) {
+        if (chat != null) publishChatToDb(chat);
+        for (Listener l : listeners) {
+            if (l != null) l.onAgentChanged();
+        }
+    }
+
+    private boolean isRunActiveLocked(String chatId) {
+        return chatId != null && activeRuns.containsKey(chatId);
+    }
+
     /**
      * Mirror the current in-memory conversation into the SQLite backend store.
      * The chat UI is a separate frontend that polls those rows and never reads
      * the live engine state directly.
      */
     private void publishCurrentChatToDb() {
+        AgentModels.Chat chat;
+        synchronized (lock) {
+            chat = current;
+        }
+        publishChatToDb(chat);
+    }
+
+    private void publishChatToDb(AgentModels.Chat chat) {
         AgentModels.Chat snapshot;
         synchronized (lock) {
-            AgentModels.Chat chat = current;
             if (chat == null || chat.id == null || chat.id.isEmpty() || !chat.detailsLoaded) return;
             synchronized (store) {
                 if (!store.hasChat(chat.id)) return;
@@ -221,7 +251,7 @@ final class AgentEngine {
                 boolean sidebarRunning = !sidebarBvid.isEmpty() && sidebar != null
                     && sidebar.isLoopRunning(sidebarBvid);
                 snapshot = AgentStore.snapshotForDb(chat, false, false);
-                snapshot.busy = busy || chat.busy || sidebarRunning;
+                snapshot.busy = isRunActiveLocked(chat.id) || chat.busy || sidebarRunning;
             }
         }
         store.enqueueSnapshot(snapshot, false, false);
@@ -269,7 +299,6 @@ final class AgentEngine {
         if (chatId == null || chatId.isEmpty()) return false;
         boolean changed = false;
         synchronized (lock) {
-            if (busy) return false;
             AgentModels.Chat chosen = store.getMeta(chatId);
             if (chosen == null) return false;
             if (current == null || !chatId.equals(current.id) || chosen != current) {
@@ -358,7 +387,7 @@ final class AgentEngine {
                 String sidebarBvid = sidebarBvidForChat(chat);
                 boolean sidebarRunning = !sidebarBvid.isEmpty() && sidebar != null
                     && sidebar.isLoopRunning(sidebarBvid);
-                snap.busy = busy || chat.busy || sidebarRunning;
+                snap.busy = isRunActiveLocked(chat.id) || chat.busy || sidebarRunning;
                 snap.tokensIn = chat.tokensIn;
                 snap.tokensOut = chat.tokensOut;
                 snap.tokensCached = chat.tokensCached;
@@ -370,17 +399,17 @@ final class AgentEngine {
         }
     }
 
-    /** True only while the ordinary main-chat turn owns the composer / model loop. */
+    /** True while at least one ordinary chat turn is running anywhere in the background. */
     boolean isBusy() {
         synchronized (lock) {
-            return busy;
+            return !activeRuns.isEmpty();
         }
     }
 
     /** True when the currently focused conversation (main chat or sidebar loop) is generating. */
     boolean isCurrentRunning() {
         synchronized (lock) {
-            if (busy) return true;
+            if (current != null && isRunActiveLocked(current.id)) return true;
             String bvid = currentSidebarBvidLocked();
             return !bvid.isEmpty() && sidebar != null && sidebar.isLoopRunning(bvid);
         }
@@ -398,7 +427,7 @@ final class AgentEngine {
         final HashSet<String> droppedBvids = new HashSet<>();
         final int removedCount;
         synchronized (lock) {
-            if (busy || !chatDetailLoading.isEmpty()) return 0;
+            if (!activeRuns.isEmpty() || !chatDetailLoading.isEmpty()) return 0;
             List<AgentModels.Chat> removed = store.pruneExpired(cutoffSec);
             if (removed == null || removed.isEmpty()) return 0;
             HashSet<String> removedIds = new HashSet<>();
@@ -493,10 +522,10 @@ final class AgentEngine {
             return;
         }
         final AgentModels.Chat chat;
-        final AtomicBoolean cancel;
+        final ChatRun run;
         synchronized (lock) {
-            if (busy) {
-                toast("AI 正在回复，等它说完", true);
+            if (current != null && isRunActiveLocked(current.id)) {
+                toast("这个对话还在回复，稍等一下", true);
                 return;
             }
             if (!ProviderStore.hasUsableConfig(context)) {
@@ -534,39 +563,52 @@ final class AgentEngine {
             chat.state = "running";
             chat.note = "正在回复…";
             chat.busy = true;
-            busy = true;
-            cancel = new AtomicBoolean(false);
-            cancelFlag = cancel;
-            askHandle = null;
+            run = new ChatRun(chat.id);
+            if (chat.id != null) activeRuns.put(chat.id, run);
             store.save(chat);
         }
-        notifyChanged();
-        worker.execute(new Runnable() {
-            @Override
-            public void run() {
-                runTurn(chat, cancel);
+        notifyChatChanged(chat);
+        notifyChatsChanged();
+        try {
+            worker.execute(new Runnable() {
+                @Override
+                public void run() {
+                    runTurn(chat, run);
+                }
+            });
+        } catch (Throwable error) {
+            synchronized (lock) {
+                if (chat.id != null && activeRuns.get(chat.id) == run) activeRuns.remove(chat.id);
+                chat.busy = false;
             }
-        });
+            toast(messageOf(error), true);
+            notifyChatChanged(chat);
+        }
     }
 
     void cancel() {
-        boolean mainBusy;
+        AgentModels.Chat target;
+        ChatRun run = null;
         synchronized (lock) {
-            mainBusy = busy;
-            if (mainBusy) {
-                if (cancelFlag != null) cancelFlag.set(true);
-                if (askHandle != null) {
-                    askHandle.cancelled = true;
-                    try {
-                        if (askHandle.call != null) askHandle.call.cancel();
-                    } catch (Throwable ignored) {
+            target = current;
+            if (target != null && target.id != null && isRunActiveLocked(target.id)) {
+                run = activeRuns.get(target.id);
+                if (run != null) {
+                    run.cancel.set(true);
+                    AgentLlm.AskHandle h = run.askHandle;
+                    if (h != null) {
+                        h.cancelled = true;
+                        try {
+                            if (h.call != null) h.call.cancel();
+                        } catch (Throwable ignored) {
+                        }
                     }
                 }
-                if (current != null) current.note = "正在停止…";
+                target.note = "正在停止…";
             }
         }
-        if (mainBusy) {
-            notifyChanged();
+        if (run != null) {
+            notifyChatChanged(target);
             return;
         }
         // Main chat is idle: route Stop to the focused sidebar conversation's
@@ -576,15 +618,12 @@ final class AgentEngine {
             sidebarBvid = currentSidebarBvidLocked();
         }
         if (sidebarBvid.isEmpty() || sidebar == null) return;
-        if (sidebar.cancelActive(sidebarBvid)) notifyChanged();
+        if (sidebar.cancelActive(sidebarBvid)) notifyChatChanged(target);
     }
 
     void newChat() {
         synchronized (lock) {
-            if (busy) {
-                toast("AI 正在回复，等它说完", true);
-                return;
-            }
+            // Any conversation still generating keeps running in the background.
             current = newChatObject();
             store.setCurrent("");
         }
@@ -614,10 +653,6 @@ final class AgentEngine {
     void selectChat(String id) {
         if (id == null || id.isEmpty()) return;
         synchronized (lock) {
-            if (busy) {
-                toast("AI 正在回复，等它说完", true);
-                return;
-            }
             AgentModels.Chat chosen = store.getMeta(id);
             if (chosen == null) {
                 toast("对话不存在", true);
@@ -636,8 +671,8 @@ final class AgentEngine {
         if (id == null || id.isEmpty()) return;
         String message = "";
         synchronized (lock) {
-            if (busy) {
-                toast("AI 正在回复，等它说完", true);
+            if (isRunActiveLocked(id)) {
+                toast("这个对话还在回复，稍等一下", true);
                 return;
             }
             boolean wasCurrent = current != null && id.equals(current.id);
@@ -670,8 +705,8 @@ final class AgentEngine {
 
     void clearChats() {
         synchronized (lock) {
-            if (busy) {
-                toast("AI 正在回复，等它说完", true);
+            if (!activeRuns.isEmpty()) {
+                toast("有对话正在后台回复，等它说完再清空", true);
                 return;
             }
             store.clear();
@@ -683,7 +718,22 @@ final class AgentEngine {
     }
 
     void destroy() {
-        cancel();
+        List<ChatRun> runs;
+        synchronized (lock) {
+            runs = new ArrayList<>(activeRuns.values());
+        }
+        for (ChatRun run : runs) {
+            if (run == null) continue;
+            run.cancel.set(true);
+            AgentLlm.AskHandle h = run.askHandle;
+            if (h != null) {
+                h.cancelled = true;
+                try {
+                    if (h.call != null) h.call.cancel();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     static synchronized void resetForTests() {
@@ -955,7 +1005,7 @@ final class AgentEngine {
                     chat.steps.add(retry);
                     chat.note = "模型调用失败，正在重试（" + retried + "/2）…";
                 }
-                notifyChanged();
+                notifyChatChanged(chat);
                 Thread.sleep(1200L * attempt);
                 last = error;
             }
@@ -995,10 +1045,11 @@ final class AgentEngine {
                 }
             }
         }
-        notifyChanged();
+        notifyChatChanged(chat);
     }
 
-    private void runTurn(AgentModels.Chat chat, AtomicBoolean cancel) {
+    private void runTurn(AgentModels.Chat chat, ChatRun run) {
+        final AtomicBoolean cancel = run.cancel;
         try {
             int turn = 0;
             while (true) {
@@ -1024,7 +1075,7 @@ final class AgentEngine {
                     ensureSystemMessage(chat, system);
                     chat.steps.add(thinking);
                 }
-                notifyChanged();
+                notifyChatChanged(chat);
 
                 final StringBuilder liveReasoning = new StringBuilder();
                 final StringBuilder liveContent = new StringBuilder();
@@ -1046,7 +1097,7 @@ final class AgentEngine {
                                     chat.steps.add(step);
                                 }
                                 lastFlush[0] = System.currentTimeMillis();
-                                notifyChanged();
+                                notifyChatChanged(chat);
                                 return;
                             }
                         }
@@ -1073,13 +1124,13 @@ final class AgentEngine {
                                 }
                             }
                         }
-                        notifyChanged();
+                        notifyChatChanged(chat);
                     }
                 };
 
                 long askStart = System.currentTimeMillis();
                 AgentLlm.AskHandle handle = new AgentLlm.AskHandle();
-                askHandle = handle;
+                run.askHandle = handle;
                 AgentModels.Ask asked;
                 try {
                     asked = askAgentWithRetry(chat, model, cancel, handle, delta);
@@ -1089,7 +1140,7 @@ final class AgentEngine {
                     if (isCancelledError(error)) throw new AgentLlm.CancelledException("已取消");
                     throw error;
                 } finally {
-                    if (askHandle == handle) askHandle = null;
+                    if (run.askHandle == handle) run.askHandle = null;
                 }
                 long askMs = Math.max(0, System.currentTimeMillis() - askStart);
                 if (cancel.get()) throw new AgentLlm.CancelledException("已取消");
@@ -1168,7 +1219,7 @@ final class AgentEngine {
                     }
                     chat.updatedAt = System.currentTimeMillis() / 1000L;
                 }
-                notifyChanged();
+                notifyChatChanged(chat);
                 store.save(chat);
 
                 if (asked.toolCalls.isEmpty()) {
@@ -1176,7 +1227,7 @@ final class AgentEngine {
                         chat.state = "idle";
                         chat.note = "等你说话。";
                     }
-                    notifyChanged();
+                    notifyChatChanged(chat);
                     return;
                 }
                 if (cancel.get()) throw new AgentLlm.CancelledException("已取消");
@@ -1237,7 +1288,7 @@ final class AgentEngine {
                         preps.add(prep);
                     }
                 }
-                notifyChanged();
+                notifyChatChanged(chat);
 
                 int total = preps.size();
                 CompletionService<ToolExecResult> completion = new ExecutorCompletionService<>(SHARED_TOOL_POOL);
@@ -1308,7 +1359,7 @@ final class AgentEngine {
                         }
                         replaceStepLocked(chat, row);
                     }
-                    notifyChanged();
+                    notifyChatChanged(chat);
                 }
 
                 // ---- merge state + append API tool messages in call order ----
@@ -1380,7 +1431,7 @@ final class AgentEngine {
                     chat.updatedAt = System.currentTimeMillis() / 1000L;
                 }
                 store.save(chat);
-                notifyChanged();
+                notifyChatChanged(chat);
                 if (cancel.get()) throw new AgentLlm.CancelledException("已取消");
             }
         } catch (AgentLlm.CancelledException cancelled) {
@@ -1399,7 +1450,7 @@ final class AgentEngine {
                 chat.state = "idle";
                 chat.note = "已停止。";
             }
-            notifyChanged();
+            notifyChatChanged(chat);
             store.save(chat);
         } catch (Throwable error) {
             String message = messageOf(error);
@@ -1425,16 +1476,18 @@ final class AgentEngine {
                 chat.state = "error";
                 chat.note = message;
             }
-            notifyChanged();
+            notifyChatChanged(chat);
             store.save(chat);
         } finally {
             synchronized (lock) {
-                busy = false;
+                if (chat.id != null && activeRuns.get(chat.id) == run) {
+                    activeRuns.remove(chat.id);
+                }
                 chat.busy = false;
-                cancelFlag = null;
-                askHandle = null;
+                run.askHandle = null;
             }
-            notifyChanged();
+            notifyChatChanged(chat);
+            notifyChatsChanged();
         }
     }
 
@@ -1474,7 +1527,7 @@ final class AgentEngine {
                     chat.note = "工具 " + prep.label + " 调用失败，正在重试（" + retried + "/"
                         + (attempts - 1) + "）…";
                 }
-                notifyChanged();
+                notifyChatChanged(chat);
                 Thread.sleep(450L * (attempt + 1));
                 last = error;
             }

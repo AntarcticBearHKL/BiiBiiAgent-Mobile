@@ -365,6 +365,43 @@ final class SidebarAiService {
         this.store = store;
         this.toolkit = toolkit;
         this.prefs = this.context.getSharedPreferences("biibiagent_native_ui", 0);
+        resumeLegacyPausedRuns();
+    }
+
+    /** Resume checkpoints written by older builds that paused analyses on video close. */
+    private void resumeLegacyPausedRuns() {
+        try {
+            File[] files = cacheDir().listFiles();
+            if (files == null || files.length == 0) return;
+            final List<String> bvids = new ArrayList<>();
+            for (File file : files) {
+                if (file == null || !file.isFile()) continue;
+                String name = file.getName();
+                if (!name.startsWith("pause-") || !name.endsWith(".json")) continue;
+                try {
+                    JSONObject json = new JSONObject(AgentStore.readText(file));
+                    PausedRun run = PausedRun.fromJson(json);
+                    String bvid = run == null || run.bvid == null ? "" : run.bvid.trim();
+                    if (!bvid.isEmpty() && !bvids.contains(bvid)) bvids.add(bvid);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (bvids.isEmpty()) return;
+            workers.execute(new Runnable() {
+                @Override
+                public void run() {
+                    ProviderStore.Config config = ProviderStore.active(context);
+                    if (config == null || !config.usable()) return;
+                    for (String bvid : bvids) {
+                        try {
+                            resumePausedTasks(bvid, config);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     void addListener(Listener listener) {
@@ -2361,16 +2398,11 @@ final class SidebarAiService {
     // ------------------------------------------------------------ pause / resume analysis
 
     /**
-     * Called when the player page closes. A running analysis lets the current
-     * round (thinking + its tool calls) finish, then pauses at the next round
-     * boundary. Nothing resumes until the same video is opened again.
+     * Called when the player page closes. Video-scoped analyses and Q&A keep
+     * running in the background; the player UI simply stops observing them.
      */
     void onVideoHidden(String bvid) {
-        String id = bvid == null ? "" : bvid.trim();
-        if (id.isEmpty()) return;
-        synchronized (lock) {
-            hiddenVideos.add(id);
-        }
+        // Closing the player must not pause or interrupt background work.
     }
 
     private boolean isVideoHidden(String bvid) {
@@ -2576,10 +2608,10 @@ final class SidebarAiService {
             + " mutated=" + run.mutated + " messages=" + run.messages.length());
     }
 
-    /** Resume any paused final/draft task for the video (only while the player is visible). */
+    /** Resume any paused final/draft task for the video in the background. */
     private boolean resumePausedTasks(String bvid, ProviderStore.Config config) {
         String id = bvid == null ? "" : bvid.trim();
-        if (id.isEmpty() || config == null || !config.usable() || isVideoHidden(id)) return false;
+        if (id.isEmpty() || config == null || !config.usable()) return false;
         boolean started = false;
         PausedRun mainRun = peekPausedRun(id);
         if (mainRun != null && "final".equals(mainRun.stage)) {
@@ -2622,7 +2654,7 @@ final class SidebarAiService {
 
     private void resumePausedIfVisible(String bvid) {
         String id = bvid == null ? "" : bvid.trim();
-        if (id.isEmpty() || isVideoHidden(id)) return;
+        if (id.isEmpty()) return;
         if (!hasPausedRun(id) && !hasPausedRun(initialKey(id))) return;
         ProviderStore.Config config = ProviderStore.active(context);
         if (config == null || !config.usable()) return;
@@ -4918,12 +4950,6 @@ final class SidebarAiService {
         }
         while (result.turns < maxTurns) {
             if (!generationCurrent(bvid, generation)) return result;
-            if (stage != SidebarStage.Followup && isVideoHidden(bvid)) {
-                result.paused = true;
-                savePausedRun(bvid, messages, result, watchSeen, stateHolder[0], stepPrefix, runTag,
-                    turnOffset, maxTurns, stage);
-                return result;
-            }
             int round = turnOffset + result.turns + 1;
             String thinkId = stepPrefix + "-" + runTag + "-t" + round + "-think";
             AgentModels.Step runningThink = new AgentModels.Step();
@@ -6892,7 +6918,7 @@ final class SidebarAiService {
             // Resume checkpoints were already attempted above. If the video is
             // closed, or a checkpoint is still waiting for the previous worker to
             // exit, keep the paused bundle instead of restarting a fresh analysis.
-            if (resumedPaused || isVideoHidden(id) || hasPausedRun(id) || hasPausedRun(initialKey(id))) {
+            if (resumedPaused || hasPausedRun(id) || hasPausedRun(initialKey(id))) {
                 focusSidebarConversation(id);
                 return cached;
             }

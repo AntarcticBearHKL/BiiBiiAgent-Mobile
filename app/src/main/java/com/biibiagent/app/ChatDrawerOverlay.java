@@ -1428,10 +1428,6 @@ class ChatDrawerOverlay extends FrameLayout {
     private boolean prepareFreshChat() {
         if (engine == null) engine = lazyEngine();
         if (engine == null) return false;
-        if (engine.isBusy()) {
-            Toast.makeText(context, "AI 正在回复，等它说完", Toast.LENGTH_SHORT).show();
-            return false;
-        }
         if (!ProviderStore.hasUsableConfig(context)) {
             Toast.makeText(context, "需要先在 Agent 设置里配置模型服务", Toast.LENGTH_SHORT).show();
             return false;
@@ -1903,7 +1899,7 @@ class ChatDrawerOverlay extends FrameLayout {
             return "下滑标题栏收起 · 点击视频查看 AI 速览 / 进阶分析 / 时间轴 / 问话";
         }
         if (category == HISTORY_CATEGORY_NEW) return "";
-        return "下滑标题栏收起 · 点击任意对话直接展开";
+        return "下滑标题栏收起 · 点击任意对话直接展开，视频提问会进入对应视频的 AI 流程";
     }
 
     private void applyHistoryCategoryVisibility() {
@@ -3852,8 +3848,12 @@ class ChatDrawerOverlay extends FrameLayout {
                     List<AgentModels.Chat> page = new ArrayList<>();
                     int total = 0;
                     try {
-                        total = currentEngine.chatCount(videoOnly);
-                        page = currentEngine.listChatsPage(0, HISTORY_PAGE_SIZE, videoOnly);
+                        // 视频 tab is the video-only view; 对话历史 is the unified
+                        // list of normal chats and video-scoped AI/Q&A threads.
+                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.chatCount();
+                        page = videoOnly
+                            ? currentEngine.listChatsPage(0, HISTORY_PAGE_SIZE, true)
+                            : currentEngine.listChatsPage(0, HISTORY_PAGE_SIZE);
                     } catch (Throwable ignored) {
                     }
                     StringBuilder sig = new StringBuilder();
@@ -3863,7 +3863,7 @@ class ChatDrawerOverlay extends FrameLayout {
                         if (chat == null) continue;
                         sig.append(chat.id).append('|').append(chat.updatedAt).append('|')
                             .append(chat.title).append('|').append(chat.state).append(';');
-                        if (videoOnly) {
+                        if (chat.id != null && chat.id.startsWith("sidebar-")) {
                             JSONObject bundle = chat.sidebarBundle;
                             sig.append(bundle == null ? "-" : (bundle.optLong("revision", 0L) + ":" + bundle.optString("phase", "")
                                 + ":" + bundle.optString("up_name", "") + ":" + bundle.optString("cover", ""))).append('|')
@@ -3972,8 +3972,10 @@ class ChatDrawerOverlay extends FrameLayout {
                     List<AgentModels.Chat> page = new ArrayList<>();
                     int total = 0;
                     try {
-                        total = currentEngine.chatCount(videoOnly);
-                        page = currentEngine.listChatsPage(offset, HISTORY_PAGE_SIZE, videoOnly);
+                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.chatCount();
+                        page = videoOnly
+                            ? currentEngine.listChatsPage(offset, HISTORY_PAGE_SIZE, true)
+                            : currentEngine.listChatsPage(offset, HISTORY_PAGE_SIZE);
                     } catch (Throwable ignored) {
                     }
                     final int used = page.size();
@@ -4017,7 +4019,9 @@ class ChatDrawerOverlay extends FrameLayout {
         @Override
         public int getItemViewType(int position) {
             if (historyChats.isEmpty()) return TYPE_EMPTY;
-            return historyCategory == HISTORY_CATEGORY_VIDEO ? TYPE_VIDEO_ROW : TYPE_ROW;
+            AgentModels.Chat chat = position >= 0 && position < historyChats.size()
+                ? historyChats.get(position) : null;
+            return chat != null && isSidebarChat(chat.id) ? TYPE_VIDEO_ROW : TYPE_ROW;
         }
 
         @Override
@@ -4123,11 +4127,13 @@ class ChatDrawerOverlay extends FrameLayout {
             }
             h.title.setText(conversationTitle(chat));
             h.badge.setVisibility(isCurrentVideo ? VISIBLE : GONE);
-            String preview = chatPreview(chat);
+            boolean runningNow = "running".equals(chat.state);
+            String preview = runningNow ? "AI 正在后台回复…" : chatPreview(chat);
             String time = relativeTime(chat.updatedAt);
             String subtitle = preview;
             if (!time.isEmpty()) subtitle = preview.isEmpty() ? time : preview + " · " + time;
             h.subtitle.setText(subtitle);
+            h.subtitle.setTextColor(runningNow ? accent() : drawerMuted());
             h.clickChatId = chat.id == null ? "" : chat.id;
         }
     }
@@ -4611,10 +4617,6 @@ class ChatDrawerOverlay extends FrameLayout {
                 openVideo(bvid, title, cover, -1);
                 return;
             }
-        }
-        if (engine.isBusy()) {
-            Toast.makeText(context, "AI 正在回复，等它说完", Toast.LENGTH_SHORT).show();
-            return;
         }
         engine.selectChat(chatId);
         suppressChatAutoScroll = false;

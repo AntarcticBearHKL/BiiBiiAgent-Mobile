@@ -5607,17 +5607,10 @@ final class PlayerOverlay extends FrameLayout {
         return this.item.bvid;
     }
 
-    /** Let a running AI analysis finish its current round and pause until this video is opened again. */
+    /** Background analyses and Q&A keep running after the player closes. */
     void notifyAnalysisVideoClosed() {
-        AgentEngine eng = this.agentEngine;
-        if (eng == null || this.item == null) return;
-        String bvid = this.item.bvid == null ? "" : this.item.bvid.trim();
-        if (bvid.isEmpty()) return;
-        try {
-            SidebarAiService side = eng.sidebar();
-            if (side != null) side.onVideoHidden(bvid);
-        } catch (Throwable ignored) {
-        }
+        // Intentionally left as a notification hook: closing the video must not
+        // pause or cancel anything running for its video-scoped conversation.
     }
 
     ImmersiveFeedView.Handoff takeImmersiveHandback() {
