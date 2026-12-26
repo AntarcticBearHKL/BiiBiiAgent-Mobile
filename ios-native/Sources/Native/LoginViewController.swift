@@ -13,6 +13,7 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
   private let progress = UIActivityIndicatorView(style: .medium)
   private let progressLabel = UILabel()
   private var cookieTimer: Timer?
+  private var revealWork: DispatchWorkItem?
   private var stopped = false
   private var loaded = false
 
@@ -77,6 +78,7 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
       "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 " +
       "Mobile/15E148 Safari/604.1"
+    webView.alpha = 0
     view.addSubview(webView)
 
     progress.color = NativeTheme.secondary
@@ -140,6 +142,8 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     stopped = true
     cookieTimer?.invalidate()
     cookieTimer = nil
+    revealWork?.cancel()
+    revealWork = nil
   }
 
   private func loadLogin() {
@@ -148,7 +152,62 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
     guard let url = URL(string:
       "https://passport.bilibili.com/h5-app/passport/login?gourl=" +
       "https%3A%2F%2Fwww.bilibili.com%2F") else { return }
-    webView.load(URLRequest(url: url))
+    // Seed buvid3/buvid4 before the passport page loads. Without them its
+    // captcha preflight mints a token without a buvid and the first SMS
+    // 获取验证码 attempt is rejected until Geetest is solved twice.
+    var request = URLRequest(url: URL(string: "https://api.bilibili.com/x/frontend/finger/spi_v2")!)
+    request.timeoutInterval = 6
+    request.setValue(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) " +
+      "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      forHTTPHeaderField: "User-Agent")
+    request.setValue("https://passport.bilibili.com/", forHTTPHeaderField: "Referer")
+    request.setValue("https://passport.bilibili.com", forHTTPHeaderField: "Origin")
+    URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+      var values: [(String, String)] = []
+      if let data = data,
+         let raw = try? JSONSerialization.jsonObject(with: data),
+         let object = raw as? [String: Any],
+         let payload = object["data"] as? [String: Any] {
+        let b3 = payload["b_3"] as? String ?? ""
+        let b4 = payload["b_4"] as? String ?? ""
+        if !b3.isEmpty { values.append(("buvid3", b3)) }
+        if !b4.isEmpty { values.append(("buvid4", b4)) }
+      }
+      DispatchQueue.main.async {
+        guard let self = self, !self.stopped else { return }
+        self.installBuvidCookies(values) {
+          guard !self.stopped else { return }
+          self.webView.load(URLRequest(url: url))
+        }
+      }
+    }.resume()
+  }
+
+  private func installBuvidCookies(_ values: [(String, String)],
+                                   completion: @escaping () -> Void) {
+    guard !values.isEmpty else {
+      completion()
+      return
+    }
+    let store = webView.configuration.websiteDataStore.httpCookieStore
+    let group = DispatchGroup()
+    for (name, value) in values {
+      let properties: [HTTPCookiePropertyKey: Any] = [
+        .name: name,
+        .value: value,
+        .domain: ".bilibili.com",
+        .path: "/",
+        .secure: "TRUE",
+        .expires: Date().addingTimeInterval(365 * 24 * 3600),
+      ]
+      guard let cookie = HTTPCookie(properties: properties) else { continue }
+      group.enter()
+      store.setCookie(cookie) { group.leave() }
+    }
+    group.notify(queue: .main) {
+      completion()
+    }
   }
 
   @objc private func close() {
@@ -157,21 +216,36 @@ final class LoginViewController: UIViewController, WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    progress.stopAnimating()
-    progress.isHidden = true
-    progressLabel.isHidden = true
+    guard !stopped else { return }
     captureCookies()
+    // Let the captcha preflight finish before the page becomes tappable.
+    revealWork?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, !self.stopped else { return }
+      self.progress.stopAnimating()
+      self.progress.isHidden = true
+      self.progressLabel.isHidden = true
+      self.webView.alpha = 1
+    }
+    revealWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
                withError error: Error) {
+    revealWork?.cancel()
+    revealWork = nil
     progress.stopAnimating()
+    progressLabel.isHidden = false
     progressLabel.text = "登录页加载失败，请重试"
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                withError error: Error) {
+    revealWork?.cancel()
+    revealWork = nil
     progress.stopAnimating()
+    progressLabel.isHidden = false
     progressLabel.text = "登录页加载失败，请检查网络"
   }
 

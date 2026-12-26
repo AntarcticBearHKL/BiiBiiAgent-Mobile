@@ -26,6 +26,16 @@ final class LoginDialog {
     private WebView webView;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean stopped = false;
+    private int loadGeneration = 0;
+    private final Runnable revealRunnable = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            if (LoginDialog.this.stopped || LoginDialog.this.webView == null) {
+                return;
+            }
+            LoginDialog.this.webView.setVisibility(View.VISIBLE);
+        }
+    };
 
     interface OnLogin {
         void onLogin();
@@ -94,6 +104,7 @@ final class LoginDialog {
         linearLayout.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f))));
         this.webView = new WebView(context);
         this.webView.setBackgroundColor(NativeTheme.background(context));
+        this.webView.setVisibility(View.INVISIBLE);
         WebSettings settings = this.webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -113,6 +124,9 @@ final class LoginDialog {
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.v-nav-bar-wrapper{display:none!important}.v-nav-bar__placeholder{height:0!important}.login-content{padding-top:8px!important}';document.head.appendChild(s);})();", null);
                 LoginDialog.this.checkCookies();
+                // Give the captcha preflight a beat so the first 获取验证码 tap works.
+                LoginDialog.this.main.removeCallbacks(LoginDialog.this.revealRunnable);
+                LoginDialog.this.main.postDelayed(LoginDialog.this.revealRunnable, 450L);
             }
         });
         linearLayout.addView(this.webView, new LinearLayout.LayoutParams(-1, 0, 1.0f));
@@ -151,8 +165,26 @@ final class LoginDialog {
 
     private void start() {
         this.dialog.show();
-        this.webView.loadUrl(LOGIN_URL);
+        prepareAndLoad();
         this.main.postDelayed(new LoginDialog$$ExternalSyntheticLambda0(this), 1000L);
+    }
+
+    private void prepareAndLoad() {
+        final int generation = ++this.loadGeneration;
+        final WebView target = this.webView;
+        if (target == null) {
+            return;
+        }
+        LoginWebBootstrap.prepare(this.dialog.getContext(), this.api, new Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                if (LoginDialog.this.stopped || LoginDialog.this.webView == null
+                    || LoginDialog.this.webView != target || generation != LoginDialog.this.loadGeneration) {
+                    return;
+                }
+                target.loadUrl(LOGIN_URL);
+            }
+        });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -186,7 +218,9 @@ final class LoginDialog {
 
     private void stop() {
         this.stopped = true;
+        this.loadGeneration++;
         this.main.removeCallbacksAndMessages(null);
+        this.main.removeCallbacks(this.revealRunnable);
         if (this.webView != null) {
             this.webView.stopLoading();
             this.webView.loadUrl("about:blank");

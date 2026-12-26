@@ -209,6 +209,10 @@ final class BiliApi {
         this.cookies.importHeader(header);
     }
 
+    Map<String, String> loginWebBuvid() {
+        return this.cookies.webLoginBuvid();
+    }
+
     boolean loggedIn() {
         return this.cookies.loggedIn();
     }

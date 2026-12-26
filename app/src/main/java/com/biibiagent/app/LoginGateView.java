@@ -34,6 +34,20 @@ final class LoginGateView extends FrameLayout {
     private boolean started = false;
     private boolean stopped = false;
     private boolean destroyed = false;
+    private int loadGeneration = 0;
+    private final Runnable revealRunnable = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            if (LoginGateView.this.stopped || LoginGateView.this.destroyed) {
+                return;
+            }
+            LoginGateView.this.progress.setVisibility(GONE);
+            LoginGateView.this.errorLabel.setVisibility(GONE);
+            if (LoginGateView.this.webView != null) {
+                LoginGateView.this.webView.setVisibility(VISIBLE);
+            }
+        }
+    };
     private final Runnable cookiePoller = new Runnable() {
         @Override // java.lang.Runnable
         public void run() {
@@ -84,6 +98,7 @@ final class LoginGateView extends FrameLayout {
 
         this.webView = new WebView(context);
         this.webView.setBackgroundColor(NativeTheme.background(context));
+        this.webView.setVisibility(INVISIBLE);
         WebSettings settings = this.webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -103,10 +118,12 @@ final class LoginGateView extends FrameLayout {
                 if (LoginGateView.this.destroyed) {
                     return;
                 }
-                LoginGateView.this.progress.setVisibility(GONE);
-                LoginGateView.this.errorLabel.setVisibility(GONE);
                 view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.v-nav-bar-wrapper{display:none!important}.v-nav-bar__placeholder{height:0!important}.login-content{padding-top:8px!important}';document.head.appendChild(s);})();", null);
                 LoginGateView.this.checkCookies();
+                // Let the passport page finish its captcha preflight before it
+                // becomes clickable, otherwise the first 获取验证码 tap is rejected.
+                LoginGateView.this.main.removeCallbacks(LoginGateView.this.revealRunnable);
+                LoginGateView.this.main.postDelayed(LoginGateView.this.revealRunnable, 450L);
             }
 
             @Override // android.webkit.WebViewClient
@@ -158,8 +175,30 @@ final class LoginGateView extends FrameLayout {
         this.started = true;
         this.progress.setVisibility(VISIBLE);
         this.errorLabel.setVisibility(GONE);
-        this.webView.loadUrl(LOGIN_URL);
+        if (this.webView != null) {
+            this.webView.setVisibility(INVISIBLE);
+        }
+        prepareAndLoad();
         this.main.postDelayed(this.cookiePoller, 1000L);
+    }
+
+    private void prepareAndLoad() {
+        final int generation = ++this.loadGeneration;
+        final WebView target = this.webView;
+        if (target == null) {
+            return;
+        }
+        LoginWebBootstrap.prepare(getContext(), this.api, new Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                if (LoginGateView.this.stopped || LoginGateView.this.destroyed
+                    || generation != LoginGateView.this.loadGeneration
+                    || LoginGateView.this.webView == null || LoginGateView.this.webView != target) {
+                    return;
+                }
+                target.loadUrl(LOGIN_URL);
+            }
+        });
     }
 
     private void retryLoad() {
@@ -168,13 +207,19 @@ final class LoginGateView extends FrameLayout {
         }
         this.errorLabel.setVisibility(GONE);
         this.progress.setVisibility(VISIBLE);
-        this.webView.loadUrl(LOGIN_URL);
+        this.webView.setVisibility(INVISIBLE);
+        this.main.removeCallbacks(this.revealRunnable);
+        prepareAndLoad();
         this.main.removeCallbacks(this.cookiePoller);
         this.main.postDelayed(this.cookiePoller, 1000L);
     }
 
     private void showLoadError() {
+        this.main.removeCallbacks(this.revealRunnable);
         this.progress.setVisibility(GONE);
+        if (this.webView != null) {
+            this.webView.setVisibility(INVISIBLE);
+        }
         this.errorLabel.setVisibility(VISIBLE);
     }
 
@@ -213,7 +258,9 @@ final class LoginGateView extends FrameLayout {
         }
         this.stopped = true;
         this.destroyed = true;
+        this.loadGeneration++;
         this.main.removeCallbacksAndMessages(null);
+        this.main.removeCallbacks(this.revealRunnable);
         if (this.webView != null) {
             try {
                 this.webView.stopLoading();

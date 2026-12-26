@@ -279,6 +279,35 @@ final class CookieStore {
         }
     }
 
+    /** buvid3/buvid4 for the embedded passport WebView, fetched fresh when missing. */
+    synchronized Map<String, String> webLoginBuvid() {
+        Map<String, String> out = new LinkedHashMap<>();
+        String b3 = this.cookies.get("buvid3");
+        String b4 = this.cookies.get("buvid4");
+        if (b3 == null || b3.isEmpty() || b4 == null || b4.isEmpty()) {
+            try {
+                String raw = requestInternal("https://api.bilibili.com/x/frontend/finger/spi_v2", null, null, null, 6000, false);
+                JSONObject data = new JSONObject(raw).optJSONObject("data");
+                if (data != null) {
+                    String nb3 = data.optString("b_3", "");
+                    String nb4 = data.optString("b_4", "");
+                    if (!nb3.isEmpty()) {
+                        b3 = nb3;
+                        this.cookies.put("buvid3", nb3);
+                    }
+                    if (!nb4.isEmpty()) {
+                        b4 = nb4;
+                        this.cookies.put("buvid4", nb4);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (b3 != null && !b3.isEmpty()) out.put("buvid3", b3);
+        if (b4 != null && !b4.isEmpty()) out.put("buvid4", b4);
+        return out;
+    }
+
     void absorbSetCookies(Map<String, List<String>> fields) {
         if (fields == null) {
             return;
