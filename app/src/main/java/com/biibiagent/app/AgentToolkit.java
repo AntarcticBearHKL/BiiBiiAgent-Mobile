@@ -106,6 +106,12 @@ final class AgentToolkit {
     private final CookieStore cookies;
     private final BiliApi api;
     private final BiliExtras extras;
+    private SidebarAiService sidebar;
+
+    /** Lets the live sidebar runtime expose its real-time analysis bundles to the tool. */
+    void attachSidebar(SidebarAiService service) {
+        this.sidebar = service;
+    }
     private final OkHttpClient plainHttp = new OkHttpClient.Builder()
         .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -163,6 +169,8 @@ final class AgentToolkit {
                 return makePoster(state, args, chat);
             case "video_peaks":
                 return videoPeaks(state, args);
+            case "video_analysis":
+                return videoAnalysis(state, args, chat);
             case "related_videos":
                 return relatedVideos(state, args);
             case "search_in_video":
@@ -554,6 +562,131 @@ final class AgentToolkit {
         if (bvid.isEmpty() && state != null) bvid = state.openedBvid == null ? "" : state.openedBvid;
         if (bvid.isEmpty() && tool != null) throw new IllegalStateException(tool + " 需要 bvid 或当前打开的视频");
         return bvid;
+    }
+
+    /**
+     * Real-time read of the AI sidebar analysis bundle for one video. Reads
+     * the live merged snapshot (which reflects each tool mutation right away)
+     * and falls back to the persisted DB/file bundle via SidebarAiService.
+     */
+    private AgentModels.ToolOutcome videoAnalysis(AgentModels.ToolState state, JSONObject args,
+                                                  AgentModels.Chat chat) throws Exception {
+        String bvid = s(args, "bvid", "").trim();
+        if (bvid.isEmpty() && state != null) bvid = state.openedBvid == null ? "" : state.openedBvid.trim();
+        if (bvid.isEmpty() && chat != null) bvid = chat.openedBvid == null ? "" : chat.openedBvid.trim();
+        SidebarAiService service = this.sidebar;
+        if (service == null) {
+            AgentEngine shared = AgentEngine.sharedInstance();
+            if (shared != null) service = shared.sidebar();
+        }
+        JSONObject bundle = null;
+        if (service != null && !bvid.isEmpty()) {
+            try {
+                bundle = service.cachedBundle(bvid);
+            } catch (Throwable ignored) {
+                bundle = null;
+            }
+        }
+        JSONObject out = new JSONObject();
+        out.put("ok", true);
+        out.put("bvid", bvid);
+        if (bundle == null) {
+            out.put("available", false);
+            out.put("phase", "missing");
+            out.put("note", bvid.isEmpty()
+                ? "没有指定视频 bvid，也没有当前打开的视频；无法读取视频分析。"
+                : "数据库里还没有这个视频的速览和进阶分析；等分析写入后再调用，或直接根据字幕/简介/弹幕回答。");
+            return outcome(out, "还没有视频分析");
+        }
+        String phase = s(bundle, "phase", "").trim();
+        if (phase.isEmpty()) phase = "ready";
+        JSONArray rawOverview = bundle.optJSONArray("overview");
+        JSONArray overview = new JSONArray();
+        boolean hasOverview = false;
+        if (rawOverview != null) {
+            for (int i = 0; i < rawOverview.length(); i += 1) {
+                JSONObject row = rawOverview.optJSONObject(i);
+                if (row == null) continue;
+                String text = s(row, "text", "").trim();
+                if (text.isEmpty()) continue;
+                JSONObject item = new JSONObject();
+                item.put("id", s(row, "id", ""));
+                item.put("text", AgentModels.clip(text, 1200));
+                overview.put(item);
+                hasOverview = true;
+            }
+        }
+        JSONArray timeline = new JSONArray();
+        JSONArray rawClips = bundle.optJSONArray("clips");
+        int clipCount = 0;
+        if (rawClips != null) {
+            for (int i = 0; i < rawClips.length(); i += 1) {
+                JSONObject clipRow = rawClips.optJSONObject(i);
+                if (clipRow == null) continue;
+                double startS = clipRow.optDouble("start_s", 0.0);
+                double endS = clipRow.optDouble("end_s", startS);
+                JSONObject item = new JSONObject();
+                item.put("id", s(clipRow, "id", ""));
+                item.put("start_s", startS);
+                item.put("end_s", endS);
+                item.put("title", AgentModels.clip(s(clipRow, "title", ""), 80));
+                item.put("reason", AgentModels.clip(s(clipRow, "reason", ""), 400));
+                item.put("is_ad", clipRow.optBoolean("is_ad", false));
+                timeline.put(item);
+                clipCount += 1;
+            }
+        }
+        JSONArray insights = new JSONArray();
+        JSONObject rawInsights = bundle.optJSONObject("insights");
+        int insightCount = 0;
+        if (rawInsights != null) {
+            JSONArray sections = rawInsights.optJSONArray("sections");
+            if (sections != null) {
+                for (int si = 0; si < sections.length(); si += 1) {
+                    JSONObject sec = sections.optJSONObject(si);
+                    if (sec == null) continue;
+                    JSONArray rawItems = sec.optJSONArray("items");
+                    JSONArray items = new JSONArray();
+                    if (rawItems != null) {
+                        for (int ii = 0; ii < rawItems.length(); ii += 1) {
+                            JSONObject row = rawItems.optJSONObject(ii);
+                            if (row == null) continue;
+                            String itemTitle = s(row, "title", "").trim();
+                            String itemText = s(row, "text", "").trim();
+                            if (itemTitle.isEmpty() && itemText.isEmpty()) continue;
+                            JSONObject item = new JSONObject();
+                            item.put("id", s(row, "id", ""));
+                            item.put("title", AgentModels.clip(itemTitle, 80));
+                            item.put("text", AgentModels.clip(itemText, 600));
+                            items.put(item);
+                            insightCount += 1;
+                        }
+                    }
+                    if (items.length() == 0) continue;
+                    JSONObject section = new JSONObject();
+                    section.put("title", AgentModels.clip(s(sec, "title", ""), 80));
+                    section.put("items", items);
+                    insights.put(section);
+                }
+            }
+        }
+        boolean available = hasOverview || clipCount > 0 || insightCount > 0;
+        out.put("available", available);
+        out.put("phase", phase);
+        out.put("revision", bundle.optLong("revision", 0L));
+        out.put("title", s(bundle, "title", ""));
+        out.put("overview", overview);
+        out.put("insights", insights);
+        out.put("timeline", timeline);
+        if (!available) {
+            out.put("note", "这个视频的分析记录已创建但还没有产出内容（phase=" + phase
+                + "，可能正在生成）；可以稍后再调用，或先根据字幕/简介/弹幕回答。");
+        } else if (!"ready".equals(phase)) {
+            out.put("note", "分析仍在更新中（phase=" + phase + "）；这是调用时数据库里的最新内容，稍后再调用可能获取更完整结果。");
+        }
+        String summary = "视频分析 · " + phase + " · 速览 " + overview.length()
+            + " 段 · 时间轴 " + clipCount + " 段 · 信息点 " + insightCount + " 条";
+        return outcome(out, summary);
     }
 
     // ------------------------------------------------------- video info/cues

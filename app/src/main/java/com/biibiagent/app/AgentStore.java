@@ -588,6 +588,47 @@ final class AgentStore {
         return copy;
     }
 
+    /**
+     * 对话历史 contains ordinary Agent chats plus the video Q&A conversation
+     * records (video-qa-*), but never the video analysis records (sidebar-*);
+     * those live in the 视频 tab.
+     */
+    synchronized int conversationChatCount() {
+        int count = 0;
+        for (int i = 0; i < chats.size(); i += 1) {
+            AgentModels.Chat chat = chats.get(i);
+            if (isHiddenDraftChat(chat)) continue;
+            if (isVideoChat(chat)) continue;
+            if (SidebarAiService.isQaConversationEmpty(chat)) continue;
+            count += 1;
+        }
+        return count;
+    }
+
+    /** Paged list for 对话历史: excludes sidebar-* video analysis conversations. */
+    synchronized List<AgentModels.Chat> conversationChatsPage(int offset, int limit) {
+        List<AgentModels.Chat> page = new ArrayList<>();
+        if (limit <= 0) return page;
+        int start = Math.max(0, offset);
+        int seen = 0;
+        synchronized (this) {
+            for (int i = 0; i < chats.size() && page.size() < limit; i += 1) {
+                AgentModels.Chat chat = chats.get(i);
+                if (isHiddenDraftChat(chat)) continue;
+                if (isVideoChat(chat)) continue;
+                if (SidebarAiService.isQaConversationEmpty(chat)) continue;
+                if (seen >= start) page.add(chat);
+                seen += 1;
+            }
+        }
+        for (AgentModels.Chat chat : page) ensureDetails(chat);
+        List<AgentModels.Chat> copy = new ArrayList<>(page.size());
+        synchronized (this) {
+            for (AgentModels.Chat chat : page) copy.add(chat.copyMeta());
+        }
+        return copy;
+    }
+
     private static boolean isVideoChat(AgentModels.Chat chat) {
         return chat != null && chat.id != null && chat.id.startsWith("sidebar-");
     }

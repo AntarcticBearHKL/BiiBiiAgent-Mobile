@@ -92,13 +92,14 @@ final class SidebarAiService {
         + "- 每次修改工具返回里的 state 是最新 JSON（同轮多个修改只在本轮最后一个结果里带完整 state）。只通过工具修改内容，回复正文只写“完成”，不要输出摘要、解释或额外文字。";
 
     private static final String SIDEBAR_FOLLOWUP_GUIDE = "你是哔哔姬 AI 陪看的编辑助手。用户在观看视频时对当前右侧内容提出补充、修改或问题；只依据当前视频材料，不编造，根据当前右侧 JSON 和用户补充处理，需要时调用工具更新 JSON。\n"
+        + "- 用户提问涉及当前视频的速览、进阶分析或时间轴时，优先调用 video_analysis 工具实时读取最新结果（数据库/内存中已有的最新数据，包括仍在生成中的部分）；如果返回 available=false 说明分析尚未产出，可直接根据视频材料回答，不要编造。\n"
         + "- 回复极简：能用 1 句确认就不展开，最多 1 句、尽量不超过 20 字；需要回复用户时使用 Markdown 格式（按需加粗/列表/行内代码，保持极简）；不复述 JSON、不解释过程、不列改动。不需要改 JSON 时直接极简回答；需要修改时只通过工具修改，回复正文只做一句极简确认。\n"
         + "- 修改速览用 overview_add / overview_update / overview_remove；修改单条信息点用 insight_update（按 id，或按 key/value）或 insight_add 新增，整体重构才用 insight_set；修改分段必须用 clips_set 提交完整 clips 数组并继续覆盖整期（从 0 秒到片尾、相邻段首尾相接、不留空不重叠，每段有 start_s / end_s / title / reason / is_ad，时间为总秒数，mm:ss 先换算：6:32=392；is_ad 为布尔值，表示该段是否为推广/广告内容）；广告/推广必须单独成段，不能和正常内容混在同一段。\n"
         + "- 修改信息点时保留原有正确内容与组织方式，只增改需要的部分；用户要求换一种整理方式时可重新组织，label、分组和要点由内容或用户要求决定，不套固定分类或模板。\n"
         + "- " + SIDEBAR_JSON_RULE + "\n"
         + "- " + SIDEBAR_BVID_RULE;
 
-    private static final String SIDEBAR_ASK_SYSTEM = "你是哔哔姬的“AI 陪看”助手，正在陪用户看当前视频。根据提供的视频信息、已有速览、字幕和口味记忆回答用户的问题。只使用材料里的事实，信息不足时直接说明，不要编造画面或情节。\n"
+    private static final String SIDEBAR_ASK_SYSTEM = "你是哔哔姬的“AI 陪看”助手，正在陪用户看当前视频。根据提供的视频信息、已有速览、进阶分析和时间轴、字幕和口味记忆回答用户的问题；需要引用速览、分析或时间轴时优先调用 video_analysis 工具实时读取最新结果。只使用材料里的事实，信息不足时直接说明，不要编造画面或情节。\n"
         + "回答简洁、具体、口语化，2–4 句为宜。只输出一个 JSON 对象，不要 Markdown，不要代码块：\n"
         + "{\"answer\":\"回答正文\",\"sources\":[\"依据1\",\"依据2\"]}\n"
         + "sources 最多 3 条，写清依据来自哪里（例如「字幕 12:20–12:58」「视频简介」「视频速览」「口味记忆」）；没有可靠依据时返回空数组。";
@@ -366,6 +367,40 @@ final class SidebarAiService {
         this.toolkit = toolkit;
         this.prefs = this.context.getSharedPreferences("biibiagent_native_ui", 0);
         resumeLegacyPausedRuns();
+        migrateExistingVideoQa();
+    }
+
+    /** One-time background backfill: make sure old video threads also get their Q&A record. */
+    private void migrateExistingVideoQa() {
+        try {
+            final List<String> bvids = new ArrayList<>();
+            final List<String> titles = new ArrayList<>();
+            List<AgentModels.Chat> metas = store.chats();
+            for (AgentModels.Chat meta : metas) {
+                if (meta == null || meta.id == null) continue;
+                if (!meta.id.startsWith("sidebar-") || meta.id.endsWith("-initial")) continue;
+                String bvid = meta.openedBvid == null ? "" : meta.openedBvid.trim();
+                if (bvid.isEmpty()) bvid = meta.id.substring("sidebar-".length());
+                if (!bvid.isEmpty() && !bvids.contains(bvid)) {
+                    bvids.add(bvid);
+                    titles.add(meta.openedTitle == null ? "" : meta.openedTitle.trim());
+                }
+            }
+            if (bvids.isEmpty()) return;
+            workers.execute(new Runnable() {
+                @Override
+                public void run() {
+                    for (int i = 0; i < bvids.size(); i += 1) {
+                        try {
+                            String title = i < titles.size() ? titles.get(i) : "";
+                            ensureVideoRecords(bvids.get(i), title);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Resume checkpoints written by older builds that paused analyses on video close. */
@@ -439,6 +474,45 @@ final class SidebarAiService {
 
     static boolean isInitialChatId(String chatId) {
         return chatId != null && chatId.startsWith("sidebar-") && chatId.endsWith("-initial");
+    }
+
+    /** Dedicated conversation record holding one video's Q&A transcript. */
+    static String qaChatIdFor(String bvid) {
+        return "video-qa-" + safeId(bvid == null ? "" : bvid.trim());
+    }
+
+    static boolean isQaChatId(String chatId) {
+        return chatId != null && chatId.startsWith("video-qa-");
+    }
+
+    static String qaBvidFromChatId(String chatId) {
+        return isQaChatId(chatId) ? chatId.substring("video-qa-".length()) : "";
+    }
+
+    private static String qaChatTitle(String videoTitle) {
+        String clean = videoTitle == null ? "" : collapseWs(videoTitle);
+        if (clean.isEmpty()) return "视频问答";
+        return clip(clean, 80);
+    }
+
+    private static boolean isQaConversationStepId(String id) {
+        return id != null && (id.startsWith("side-user-") || id.startsWith("side-reply-") || id.startsWith("side-follow-"));
+    }
+
+    static final String QA_NOTE_EMPTY = "视频问答 · 还没有提问";
+    static final String QA_NOTE_RUNNING = "视频问答 · 正在回答…";
+    static final String QA_NOTE_DONE = "视频问答 · 已回答";
+
+    static boolean isQaConversationEmpty(AgentModels.Chat chat) {
+        return chat != null && isQaChatId(chat.id) && QA_NOTE_EMPTY.equals(chat.note);
+    }
+
+    private static boolean hasQaConversationSteps(AgentModels.Chat chat) {
+        if (chat == null || chat.steps == null) return false;
+        for (AgentModels.Step step : chat.steps) {
+            if (step != null && "user".equals(step.kind) && step.id != null && step.id.startsWith("side-user-")) return true;
+        }
+        return false;
     }
 
     private static String initialKey(String bvid) {
@@ -1559,6 +1633,7 @@ final class SidebarAiService {
         user.append(
             "\n\n## 处理要求\n"
                 + "- 这是用户对当前视频的即时提问/补充，请立刻处理，不要等待速览或分析完成；当前 JSON 可能不完整，可先用简介、字幕、已有上下文回答，必要时调用工具补充证据。\n"
+                + "- 涉及速览、进阶分析或时间轴时，优先调用 video_analysis 工具实时读取当前最新结果（包含仍在生成中的草稿）；如果数据库里还没有分析结果，会返回 available=false，此时再根据视频材料回答。\n"
                 + "- 只是提问且不需改 JSON 就直接回答；需要改时只通过工具修改，回复只做极简确认。速览/分析完成后系统会把结果插入上下文。");
         return user.toString();
     }
@@ -2038,6 +2113,14 @@ final class SidebarAiService {
             Integer count = activeAsks.get(key);
             return count != null && count > 0;
         }
+    }
+
+    /** True while a Q&A turn is queued or actively being answered. */
+    boolean isQaBusy(String bvid) {
+        if (bvid == null) return false;
+        String key = bvid.trim();
+        if (key.isEmpty()) return false;
+        return isAskActive(key) || hasPendingSays(key);
     }
 
     /**
@@ -2720,8 +2803,112 @@ final class SidebarAiService {
     }
 
     /**
-     * Every playback window owns exactly one conversation: sidebar-<bvid>.
-     * Make sure it exists in memory and is focused before any AI/AR question.
+     * Ensure every opened video has both sides of its record pair:
+     *  - the video analysis record (sidebar-<bvid>, plus the hidden draft worker)
+     *  - the video Q&A conversation record (video-qa-<bvid>)
+     * The video window stitches the two together; history lists them separately.
+     */
+    void ensureVideoRecords(String bvid, String title) {
+        String id = bvid == null ? "" : bvid.trim();
+        if (id.isEmpty()) return;
+        String cleanTitle = title == null ? "" : title.trim();
+        String model = ProviderStore.modelId(context);
+        long nowMs = System.currentTimeMillis();
+        String entryId = chatIdFor(id);
+        String draftId = initialChatIdFor(id);
+        String qaId = qaChatIdFor(id);
+        boolean qaBusy = isQaBusy(id);
+        boolean mainChanged = false;
+        boolean qaChanged = false;
+        synchronized (store) {
+            AgentModels.Chat main = store.get(entryId);
+            if (main == null) {
+                AgentModels.Chat fresh = newSidebarChat(id, cleanTitle, model, nowMs);
+                fresh.openedBvid = id;
+                fresh.openedTitle = cleanTitle;
+                fresh.note = "AI 陪看 · 正在准备当前视频";
+                store.saveFromSidebar(fresh);
+                main = fresh;
+                mainChanged = true;
+            } else if (!cleanTitle.isEmpty() && (main.openedTitle == null || main.openedTitle.trim().isEmpty())) {
+                main.openedTitle = cleanTitle;
+                store.saveFromSidebar(main);
+                mainChanged = true;
+            }
+            if (store.get(initialChatIdFor(id)) == null) {
+                AgentModels.Chat draft = newSidebarChat(id, cleanTitle, model, nowMs);
+                draft.id = draftId;
+                draft.title = chatTitle(cleanTitle) + " · 初稿";
+                draft.openedBvid = id;
+                draft.openedTitle = cleanTitle;
+                draft.note = "AI 陪看 · 正在生成初稿…";
+                store.saveFromSidebar(draft);
+            }
+            if (cleanTitle.isEmpty() && main != null && main.openedTitle != null) {
+                cleanTitle = main.openedTitle.trim();
+            }
+            AgentModels.Chat qa = store.get(qaId);
+            if (qa == null) {
+                qa = newSidebarChat(id, cleanTitle, model, nowMs);
+                qa.id = qaId;
+                qa.title = qaChatTitle(cleanTitle);
+                qa.openedBvid = id;
+                qa.openedTitle = cleanTitle;
+                qa.systemPrompt = "";
+                qa.state = "idle";
+                qa.note = QA_NOTE_EMPTY;
+                qa.messages = new JSONArray();
+                List<AgentModels.Step> qaSteps = new ArrayList<>();
+                // One-time migration for builds that kept Q&A rows inside sidebar-<bvid>.
+                if (main != null && main.steps != null) {
+                    for (AgentModels.Step step : main.steps) {
+                        if (step == null) continue;
+                        String sid = step.id == null ? "" : step.id;
+                        if (isQaConversationStepId(sid)) qaSteps.add(step.copy());
+                    }
+                }
+                qa.steps = qaSteps;
+                store.saveFromSidebar(qa);
+                qaChanged = true;
+            } else {
+                boolean changed = false;
+                String desiredTitle = qaChatTitle(cleanTitle);
+                if (!cleanTitle.isEmpty()) {
+                    if (!cleanTitle.equals(qa.openedTitle == null ? "" : qa.openedTitle.trim())) {
+                        qa.openedTitle = cleanTitle;
+                        changed = true;
+                    }
+                    if (!desiredTitle.equals(qa.title)) {
+                        qa.title = desiredTitle;
+                        changed = true;
+                    }
+                }
+                if (!qaBusy && "running".equals(qa.state)) {
+                    qa.state = "idle";
+                    changed = true;
+                }
+                boolean hasQa = hasQaConversationSteps(qa);
+                String desiredNote = hasQa ? QA_NOTE_DONE : QA_NOTE_EMPTY;
+                if (!qaBusy && !desiredNote.equals(qa.note)) {
+                    qa.note = desiredNote;
+                    changed = true;
+                }
+                if (changed) {
+                    store.saveFromSidebar(qa);
+                    qaChanged = true;
+                }
+            }
+        }
+        if (engine != null) {
+            if (mainChanged) engine.notifySidebarHistoryChanged(entryId);
+            if (qaChanged) engine.notifySidebarHistoryChanged(qaId);
+        }
+    }
+
+    /**
+     * Every playback window owns one video analysis thread and one Q&A
+     * conversation record. Make sure both exist and focus the analysis record
+     * before any AI/AR question.
      */
     void focusVideoConversation(String bvid, String title) {
         String id = bvid == null ? "" : bvid.trim();
@@ -2730,29 +2917,8 @@ final class SidebarAiService {
             hiddenVideos.remove(id);
         }
         if (ProviderStore.hasUsableConfig(context)) prewarm(id);
-        String entryId = chatIdFor(id);
-        String draftId = initialChatIdFor(id);
-        synchronized (store) {
-            if (store.getMeta(entryId) == null) {
-                AgentModels.Chat fresh = newSidebarChat(id, title == null ? "" : title,
-                    ProviderStore.modelId(context), System.currentTimeMillis());
-                fresh.openedBvid = id;
-                fresh.openedTitle = title == null ? "" : title;
-                fresh.note = "AI 陪看 · 正在准备当前视频";
-                store.saveFromSidebar(fresh);
-            }
-            if (store.getMeta(draftId) == null) {
-                AgentModels.Chat draft = newSidebarChat(id, title == null ? "" : title,
-                    ProviderStore.modelId(context), System.currentTimeMillis());
-                draft.id = draftId;
-                draft.title = chatTitle(title == null ? "" : title) + " · 初稿";
-                draft.openedBvid = id;
-                draft.openedTitle = title == null ? "" : title;
-                draft.note = "AI 陪看 · 正在生成初稿…";
-                store.saveFromSidebar(draft);
-            }
-        }
-        if (engine != null) engine.focusSidebarChat(entryId);
+        ensureVideoRecords(id, title);
+        if (engine != null) engine.focusSidebarChat(chatIdFor(id));
     }
 
     /** True while any sidebar analysis, quick-overview or Q&A task is still running. */
@@ -2941,7 +3107,7 @@ final class SidebarAiService {
         String caption = label == null || label.trim().isEmpty()
             ? "圈选画面 · " + mmss((long) Math.max(0.0, seconds)) : label.trim();
         user.images.add(new AgentModels.ImageRef("frame-" + now, caption, path, 0, 0, new File(path).length()));
-        appendConversationMessage(id, user, "user");
+        appendQaMessage(id, user, "user", true);
         queuePendingSay(id, clean, path, caption);
         startPendingFollowupsAsync(id, config);
         focusSidebarConversation(id);
@@ -4337,6 +4503,44 @@ final class SidebarAiService {
         return true;
     }
 
+    private void appendQaMessage(String bvid, AgentModels.Step step, String role, boolean markRunning) {
+        if (step == null) return;
+        String key = bvid == null ? "" : bvid.trim();
+        if (key.isEmpty()) return;
+        String entryId = qaChatIdFor(key);
+        boolean missing = false;
+        synchronized (store) {
+            missing = store.getMeta(entryId) == null;
+        }
+        if (missing) ensureVideoRecords(key, "");
+        synchronized (store) {
+            AgentModels.Chat chat = store.get(entryId);
+            if (chat == null) return;
+            int pos = -1;
+            for (int i = 0; i < chat.steps.size(); i += 1) {
+                AgentModels.Step existing = chat.steps.get(i);
+                if (existing != null && step.id != null && step.id.equals(existing.id)) {
+                    pos = i;
+                    break;
+                }
+            }
+            if (pos >= 0) chat.steps.set(pos, step);
+            else chat.steps.add(step);
+            try {
+                chat.messages.put(new JSONObject().put("role", role).put("content", step.thinking == null ? "" : step.thinking));
+            } catch (Throwable ignored) {
+            }
+            if (markRunning) {
+                chat.state = "running";
+                chat.note = QA_NOTE_RUNNING;
+            }
+            chat.updatedAt = System.currentTimeMillis() / 1000L;
+            store.saveFromSidebar(chat);
+        }
+        if (engine != null) engine.notifySidebarHistoryChanged(entryId);
+        notifyProcessChanged(key);
+    }
+
     private void appendConversationMessage(String bvid, AgentModels.Step step, String role) {
         String entryId = taskChatId(bvid);
         synchronized (store) {
@@ -4733,6 +4937,7 @@ final class SidebarAiService {
             case "favorite":
             case "collect":
             case "follow":
+            case "video_analysis":
                 return true;
             default:
                 return false;
@@ -6436,7 +6641,7 @@ final class SidebarAiService {
             workers.execute(new Runnable() {
                 @Override
                 public void run() {
-                    TaskCtx ctx = new TaskCtx(key, chatIdFor(key), askKey, false);
+                    TaskCtx ctx = new TaskCtx(key, qaChatIdFor(key), askKey, false);
                     try {
                         runAsTask(ctx, new Runnable() {
                             @Override
@@ -6470,6 +6675,21 @@ final class SidebarAiService {
             analysisBusy = enriching.containsKey(bvid) || generations.containsKey(initialKey(bvid));
         }
         if (remaining == 0 && !analysisBusy) ensureIdle(bvid, "AI 陪看 · 速览");
+        if (remaining == 0) {
+            boolean qaChanged = false;
+            String qaId = qaChatIdFor(bvid);
+            synchronized (store) {
+                AgentModels.Chat qa = store.get(qaId);
+                if (qa != null && (!"idle".equals(qa.state) || !QA_NOTE_DONE.equals(qa.note))) {
+                    qa.state = "idle";
+                    qa.note = QA_NOTE_DONE;
+                    qa.updatedAt = System.currentTimeMillis() / 1000L;
+                    store.saveFromSidebar(qa);
+                    qaChanged = true;
+                }
+            }
+            if (qaChanged && engine != null) engine.notifySidebarHistoryChanged(qaId);
+        }
     }
 
     private void runAskTask(OpenedVideo opened, String bvid, long generation, ProviderStore.Config config,
@@ -7172,7 +7392,7 @@ final class SidebarAiService {
         user.detail = clip(collapseWs(clean), 180);
         user.thinking = clean;
         user.tool = "user";
-        appendConversationMessage(id, user, "user");
+        appendQaMessage(id, user, "user", true);
         queuePendingSay(id, clean);
         startPendingFollowupsAsync(id, config);
     }

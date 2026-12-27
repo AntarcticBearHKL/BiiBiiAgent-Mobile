@@ -1896,10 +1896,10 @@ class ChatDrawerOverlay extends FrameLayout {
 
     private String historyHintTextFor(int category) {
         if (category == HISTORY_CATEGORY_VIDEO) {
-            return "下滑标题栏收起 · 点击视频查看 AI 速览 / 进阶分析 / 时间轴 / 问话";
+            return "下滑标题栏收起 · 点击视频查看 AI 速览 / 分析 / 时间轴";
         }
         if (category == HISTORY_CATEGORY_NEW) return "";
-        return "下滑标题栏收起 · 点击任意对话直接展开，视频提问会进入对应视频的 AI 流程";
+        return "下滑标题栏收起 · 点击任意对话直接展开，视频提问记录会进入对应视频的 AI 流程";
     }
 
     private void applyHistoryCategoryVisibility() {
@@ -2596,7 +2596,11 @@ class ChatDrawerOverlay extends FrameLayout {
         setMode(MODE_HISTORY, true);
     }
 
-    /** Open the video-scoped AI window (4 tabs) bound to [bvid]. */
+    /**
+     * Open the video-scoped AI window bound to [bvid]: four tabs
+     * (速览/分析/时间轴/提问) plus the top-right conversation-record button.
+     * The 提问 tab reads the video's dedicated Q&A conversation record.
+     */
     void openVideo(String bvid, String title, String cover, int forcedTab) {
         if (killed) return;
         String id = bvid == null ? "" : bvid.trim();
@@ -2604,6 +2608,7 @@ class ChatDrawerOverlay extends FrameLayout {
         if (engine == null) engine = lazyEngine();
         if (engine == null) return;
         if (arAskPending) clearArAskSession();
+        if (engine.sidebar() != null) engine.sidebar().ensureVideoRecords(id, title == null ? "" : title);
         videoPanel.bind(id, title == null ? "" : title, cover == null ? "" : cover, forcedTab);
         setMode(MODE_VIDEO, true);
     }
@@ -3848,12 +3853,13 @@ class ChatDrawerOverlay extends FrameLayout {
                     List<AgentModels.Chat> page = new ArrayList<>();
                     int total = 0;
                     try {
-                        // 视频 tab is the video-only view; 对话历史 is the unified
-                        // list of normal chats and video-scoped AI/Q&A threads.
-                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.chatCount();
+                        // 视频 tab holds video analysis threads (sidebar-*).
+                        // 对话历史 holds ordinary chats plus video Q&A records (video-qa-*),
+                        // never the sidebar analysis threads.
+                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.conversationHistoryCount();
                         page = videoOnly
                             ? currentEngine.listChatsPage(0, HISTORY_PAGE_SIZE, true)
-                            : currentEngine.listChatsPage(0, HISTORY_PAGE_SIZE);
+                            : currentEngine.listConversationHistoryPage(0, HISTORY_PAGE_SIZE);
                     } catch (Throwable ignored) {
                     }
                     StringBuilder sig = new StringBuilder();
@@ -3868,6 +3874,9 @@ class ChatDrawerOverlay extends FrameLayout {
                             sig.append(bundle == null ? "-" : (bundle.optLong("revision", 0L) + ":" + bundle.optString("phase", "")
                                 + ":" + bundle.optString("up_name", "") + ":" + bundle.optString("cover", ""))).append('|')
                                 .append(chat.clipCount).append('|')
+                                .append(chat.steps == null ? 0 : chat.steps.size()).append(';');
+                        } else if (SidebarAiService.isQaChatId(chat.id)) {
+                            sig.append(chat.openedBvid).append('|').append(chat.openedTitle).append('|')
                                 .append(chat.steps == null ? 0 : chat.steps.size()).append(';');
                         }
                     }
@@ -3972,10 +3981,10 @@ class ChatDrawerOverlay extends FrameLayout {
                     List<AgentModels.Chat> page = new ArrayList<>();
                     int total = 0;
                     try {
-                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.chatCount();
+                        total = videoOnly ? currentEngine.chatCount(true) : currentEngine.conversationHistoryCount();
                         page = videoOnly
                             ? currentEngine.listChatsPage(offset, HISTORY_PAGE_SIZE, true)
-                            : currentEngine.listChatsPage(offset, HISTORY_PAGE_SIZE);
+                            : currentEngine.listConversationHistoryPage(offset, HISTORY_PAGE_SIZE);
                     } catch (Throwable ignored) {
                     }
                     final int used = page.size();
@@ -4107,8 +4116,12 @@ class ChatDrawerOverlay extends FrameLayout {
             HistoryHolder h = (HistoryHolder) holder;
             final AgentModels.Chat chat = historyChats.get(position);
             String currentVideo = host == null ? "" : host.currentVideoBvid();
-            boolean isCurrentVideo = isSidebarChat(chat.id) && !currentVideo.isEmpty()
-                && (currentVideo.equals(chat.openedBvid) || SidebarAiService.chatIdFor(currentVideo).equals(chat.id));
+            boolean qaChat = SidebarAiService.isQaChatId(chat.id);
+            String qaBvid = qaChat ? (chat.openedBvid != null && !chat.openedBvid.trim().isEmpty()
+                ? chat.openedBvid.trim() : SidebarAiService.qaBvidFromChatId(chat.id)) : "";
+            boolean qaCurrentVideo = qaChat && !currentVideo.isEmpty() && currentVideo.equals(qaBvid);
+            boolean isCurrentVideo = qaCurrentVideo || (isSidebarChat(chat.id) && !currentVideo.isEmpty()
+                && (currentVideo.equals(chat.openedBvid) || SidebarAiService.chatIdFor(currentVideo).equals(chat.id)));
             boolean active = isCurrentVideo || chat.id.equals(dbChatId == null ? "" : dbChatId);
             boolean darkNow = isDark();
             if (!h.darkInit || h.cachedDark != darkNow) {
@@ -4126,8 +4139,16 @@ class ChatDrawerOverlay extends FrameLayout {
                 h.bgActive = active;
             }
             h.title.setText(conversationTitle(chat));
-            h.badge.setVisibility(isCurrentVideo ? VISIBLE : GONE);
-            boolean runningNow = "running".equals(chat.state);
+            if (qaChat) {
+                h.badge.setText(qaCurrentVideo ? "当前视频问答" : "视频问答");
+                h.badge.setVisibility(VISIBLE);
+            } else {
+                h.badge.setText("当前视频");
+                h.badge.setVisibility(isCurrentVideo ? VISIBLE : GONE);
+            }
+            boolean qaServiceReady = qaChat && engine != null && engine.sidebar() != null;
+            boolean qaRunning = qaServiceReady && engine.sidebar().isQaBusy(qaBvid);
+            boolean runningNow = qaServiceReady ? qaRunning : "running".equals(chat.state);
             String preview = runningNow ? "AI 正在后台回复…" : chatPreview(chat);
             String time = relativeTime(chat.updatedAt);
             String subtitle = preview;
@@ -4170,7 +4191,6 @@ class ChatDrawerOverlay extends FrameLayout {
         final TextView overviewChip;
         final TextView advancedChip;
         final TextView timelineChip;
-        final TextView askChip;
         boolean rowBgInit;
         boolean rowActive;
         boolean darkInit;
@@ -4184,16 +4204,13 @@ class ChatDrawerOverlay extends FrameLayout {
         boolean advancedOn;
         boolean timelineInit;
         boolean timelineOn;
-        boolean askInit;
-        boolean askOn;
-        String askLabel = "";
         String clickBvid = "";
         String clickTitle = "";
         String clickCover = "";
 
         HistoryVideoHolder(LinearLayout row, FrameLayout coverWrap, ImageView cover, TextView fallback,
                            TextView duration, TextView title, TextView badge, TextView subtitle,
-                           TextView overviewChip, TextView advancedChip, TextView timelineChip, TextView askChip) {
+                           TextView overviewChip, TextView advancedChip, TextView timelineChip) {
             super(row);
             this.row = row;
             this.coverWrap = coverWrap;
@@ -4206,7 +4223,6 @@ class ChatDrawerOverlay extends FrameLayout {
             this.overviewChip = overviewChip;
             this.advancedChip = advancedChip;
             this.timelineChip = timelineChip;
-            this.askChip = askChip;
         }
     }
 
@@ -4292,15 +4308,13 @@ class ChatDrawerOverlay extends FrameLayout {
         chipsLp.topMargin = dp(6);
         info.addView(chips, chipsLp);
         TextView overviewChip = videoChip("速览");
-        TextView advancedChip = videoChip("进阶");
+        TextView advancedChip = videoChip("分析");
         TextView timelineChip = videoChip("时间轴");
-        TextView askChip = videoChip("问话");
         chips.addView(overviewChip, chipLp());
         chips.addView(advancedChip, chipLp());
         chips.addView(timelineChip, chipLp());
-        chips.addView(askChip, chipLp());
         final HistoryVideoHolder holder = new HistoryVideoHolder(row, coverWrap, cover, fallback, duration, title, badge, subtitle,
-            overviewChip, advancedChip, timelineChip, askChip);
+            overviewChip, advancedChip, timelineChip);
         row.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -4389,7 +4403,6 @@ class ChatDrawerOverlay extends FrameLayout {
             h.overviewInit = false;
             h.advancedInit = false;
             h.timelineInit = false;
-            h.askInit = false;
         }
         JSONObject bundle = chat.sidebarBundle;
         String currentVideo = host == null ? "" : host.currentVideoBvid();
@@ -4447,7 +4460,6 @@ class ChatDrawerOverlay extends FrameLayout {
             || chat.clipCount > 0;
         boolean hasInsights = bundle != null && hasInsightSections(bundle.optJSONObject("insights"));
         boolean hasAdvanced = hasClips || hasInsights || "ready".equals(phase);
-        int asks = countAskSteps(chat);
 
         String time = relativeTime(chat.updatedAt);
         StringBuilder sub = new StringBuilder();
@@ -4473,7 +4485,7 @@ class ChatDrawerOverlay extends FrameLayout {
             h.overviewOn = hasOverview;
         }
         if (!h.advancedInit || h.advancedOn != advancedOn) {
-            styleVideoChip(h.advancedChip, advancedOn, "进阶");
+            styleVideoChip(h.advancedChip, advancedOn, "分析");
             h.advancedInit = true;
             h.advancedOn = advancedOn;
         }
@@ -4481,14 +4493,6 @@ class ChatDrawerOverlay extends FrameLayout {
             styleVideoChip(h.timelineChip, hasClips, "时间轴");
             h.timelineInit = true;
             h.timelineOn = hasClips;
-        }
-        String askLabel = asks > 0 ? "问话 " + asks : "问话";
-        boolean askOn = asks > 0;
-        if (!h.askInit || h.askOn != askOn || !h.askLabel.equals(askLabel)) {
-            styleVideoChip(h.askChip, askOn, askLabel);
-            h.askInit = true;
-            h.askOn = askOn;
-            h.askLabel = askLabel;
         }
         h.clickBvid = bvid == null ? "" : bvid;
         h.clickTitle = title == null ? "" : title;
@@ -4560,6 +4564,22 @@ class ChatDrawerOverlay extends FrameLayout {
 
     private String chatPreview(AgentModels.Chat chat) {
         if (chat == null || chat.steps == null) return "开始新的对话";
+        if (SidebarAiService.isQaChatId(chat.id)) {
+            String lastQuestion = "";
+            for (int i = chat.steps.size() - 1; i >= 0; i -= 1) {
+                AgentModels.Step step = chat.steps.get(i);
+                if (step == null) continue;
+                if ("assistant".equals(step.kind)) {
+                    String text = !isEmpty(step.thinking) ? step.thinking : step.detail;
+                    if (!isEmpty(text)) return "AI · " + AgentModels.clip(AgentModels.collapseWs(text), 34);
+                } else if ("user".equals(step.kind) && lastQuestion.isEmpty()) {
+                    String text = !isEmpty(step.thinking) ? step.thinking : step.detail;
+                    if (!isEmpty(text)) lastQuestion = "问 · " + AgentModels.clip(AgentModels.collapseWs(text), 34);
+                }
+            }
+            if (!lastQuestion.isEmpty()) return lastQuestion;
+            return "还没有提问 · 点开可以向这个视频提问";
+        }
         if (!isSidebarChat(chat.id)) {
             String lastUser = "";
             for (int i = chat.steps.size() - 1; i >= 0; i -= 1) {
@@ -4606,6 +4626,21 @@ class ChatDrawerOverlay extends FrameLayout {
     private void selectedConversation(String chatId) {
         if (engine == null) engine = lazyEngine();
         if (engine == null) return;
+        if (SidebarAiService.isQaChatId(chatId)) {
+            AgentModels.Chat meta = engine.storeRef() == null ? null : engine.storeRef().get(chatId);
+            String bvid = meta != null && meta.openedBvid != null && !meta.openedBvid.trim().isEmpty()
+                ? meta.openedBvid.trim() : SidebarAiService.qaBvidFromChatId(chatId);
+            if (!bvid.isEmpty()) {
+                String title = meta != null && meta.openedTitle != null ? meta.openedTitle : "";
+                String cover = "";
+                if (engine.sidebar() != null) {
+                    JSONObject bundle = engine.sidebar().cachedBundle(bvid);
+                    if (bundle != null) cover = bundle.optString("cover", "");
+                }
+                openVideo(bvid, title, cover, VideoAiPanel.TAB_ASK);
+                return;
+            }
+        }
         if (isSidebarChat(chatId) && !chatId.endsWith("-initial")) {
             AgentModels.Chat meta = engine.storeRef() == null ? null : engine.storeRef().get(chatId);
             String bvid = meta != null && meta.openedBvid != null && !meta.openedBvid.trim().isEmpty()

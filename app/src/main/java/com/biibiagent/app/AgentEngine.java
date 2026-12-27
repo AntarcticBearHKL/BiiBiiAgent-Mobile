@@ -114,6 +114,7 @@ final class AgentEngine {
         this.store.load();
         this.toolkit = new AgentToolkit(this.context, store, cookies, api, extras);
         this.sidebar = new SidebarAiService(this, this.context, this.store, this.toolkit);
+        this.toolkit.attachSidebar(this.sidebar);
         AgentModels.Chat chosen = null;
         String cur = store.currentId();
         if (cur != null && !cur.isEmpty()) {
@@ -493,6 +494,14 @@ final class AgentEngine {
         return store.chatCount(videoOnly);
     }
 
+    List<AgentModels.Chat> listConversationHistoryPage(int offset, int limit) {
+        return store.conversationChatsPage(offset, limit);
+    }
+
+    int conversationHistoryCount() {
+        return store.conversationChatCount();
+    }
+
     static int messageCount(AgentModels.Chat chat) {
         if (chat == null) return 0;
         int count = 0;
@@ -511,9 +520,14 @@ final class AgentEngine {
         String text = rawText == null ? "" : rawText.trim();
         if (text.isEmpty()) return;
         final AgentModels.Chat sidebarChat = current;
-        if (sidebarChat != null && sidebarChat.id != null && sidebarChat.id.startsWith("sidebar-")) {
+        if (sidebarChat != null && sidebarChat.id != null
+            && (sidebarChat.id.startsWith("sidebar-") || SidebarAiService.isQaChatId(sidebarChat.id))) {
             String bvid = sidebarChat.openedBvid != null && !sidebarChat.openedBvid.trim().isEmpty()
-                ? sidebarChat.openedBvid.trim() : sidebarChat.id.substring("sidebar-".length());
+                ? sidebarChat.openedBvid.trim()
+                : (SidebarAiService.isQaChatId(sidebarChat.id)
+                    ? SidebarAiService.qaBvidFromChatId(sidebarChat.id)
+                    : sidebarChat.id.substring("sidebar-".length()));
+            if (bvid.endsWith("-initial")) bvid = bvid.substring(0, bvid.length() - "-initial".length());
             try {
                 sidebar.say(bvid, text);
             } catch (Throwable error) {

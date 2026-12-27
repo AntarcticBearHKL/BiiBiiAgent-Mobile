@@ -104,6 +104,7 @@ final class VideoAiPanel extends LinearLayout {
         double durationS;
         JSONObject bundle;
         AgentModels.Chat chat;
+        AgentModels.Chat qaChat;
         boolean analyzing;
         boolean quickActive;
         boolean analysisActive;
@@ -409,6 +410,7 @@ final class VideoAiPanel extends LinearLayout {
     private boolean killed;
     private String bvid = "";
     private String chatId = "";
+    private String qaChatId = "";
     private String fallbackTitle = "";
     private String fallbackCover = "";
     private int tab = TAB_OVERVIEW;
@@ -1049,6 +1051,7 @@ final class VideoAiPanel extends LinearLayout {
         this.fallbackCover = nextCover;
         this.bvid = id;
         this.chatId = SidebarAiService.chatIdFor(id);
+        this.qaChatId = SidebarAiService.qaChatIdFor(id);
         this.bound = true;
         cancelTabContentAnimation();
         this.generation += 1;
@@ -1596,8 +1599,15 @@ final class VideoAiPanel extends LinearLayout {
         if (bundle == null && chat != null && chat.sidebarBundle != null) {
             bundle = chat.sidebarBundle;
         }
+        AgentModels.Chat qaChat = null;
+        try {
+            qaChat = eng.storeRef() == null ? null
+                : eng.storeRef().copyChatForUi(SidebarAiService.qaChatIdFor(id));
+        } catch (Throwable ignored) {
+        }
         out.bundle = bundle;
         out.chat = chat;
+        out.qaChat = qaChat;
         String title = chat != null ? safe(chat.openedTitle).trim() : "";
         if (title.isEmpty() && bundle != null) title = safe(bundle.optString("title", "")).trim();
         if (title.isEmpty() && previous != null) title = safe(previous.title);
@@ -1623,23 +1633,31 @@ final class VideoAiPanel extends LinearLayout {
         out.analysisActive = loop || "enriching".equals(phase);
         out.analyzing = out.quickActive || out.analysisActive;
         out.askActive = askActive;
-        out.sig = snapshotSig(chat, bundle, out.analyzing, askActive, out.quickActive, out.analysisActive);
+        out.sig = snapshotSig(chat, qaChat, bundle, out.analyzing, askActive, out.quickActive, out.analysisActive);
         return out;
     }
 
-    private static String snapshotSig(AgentModels.Chat chat, JSONObject bundle, boolean analyzing, boolean askActive,
-                                      boolean quickActive, boolean analysisActive) {
-        StringBuilder sb = new StringBuilder();
-        if (chat != null) {
-            sb.append(chat.updatedAt).append('|').append(safe(chat.openedTitle)).append('|');
-            List<AgentModels.Step> steps = chat.steps;
-            sb.append(steps == null ? 0 : steps.size()).append('|');
-            if (steps != null) {
-                for (int i = 0; i < steps.size(); i += 1) sb.append(stepHash(steps.get(i))).append(',');
-            }
-        } else {
+    private static void appendChatSig(StringBuilder sb, AgentModels.Chat chat) {
+        if (chat == null) {
             sb.append("no-chat");
+            return;
         }
+        sb.append(chat.updatedAt).append('|').append(safe(chat.state)).append('|')
+            .append(safe(chat.openedTitle)).append('|');
+        List<AgentModels.Step> steps = chat.steps;
+        sb.append(steps == null ? 0 : steps.size()).append('|');
+        if (steps != null) {
+            for (int i = 0; i < steps.size(); i += 1) sb.append(stepHash(steps.get(i))).append(',');
+        }
+    }
+
+    private static String snapshotSig(AgentModels.Chat chat, AgentModels.Chat qaChat, JSONObject bundle,
+                                      boolean analyzing, boolean askActive, boolean quickActive,
+                                      boolean analysisActive) {
+        StringBuilder sb = new StringBuilder();
+        appendChatSig(sb, chat);
+        sb.append("|qa:");
+        appendChatSig(sb, qaChat);
         sb.append('|').append(analyzing ? '1' : '0').append('|').append(askActive ? '1' : '0')
             .append('|').append(quickActive ? '1' : '0').append('|').append(analysisActive ? '1' : '0').append('|');
         if (bundle != null) {
@@ -2276,9 +2294,10 @@ final class VideoAiPanel extends LinearLayout {
 
     private void renderAskTab(boolean animate) {
         List<AskRowData> rows = new ArrayList<>();
-        if (snap != null && snap.chat != null && snap.chat.steps != null) {
-            for (int i = 0; i < snap.chat.steps.size(); i += 1) {
-                AgentModels.Step step = snap.chat.steps.get(i);
+        AgentModels.Chat qaChat = snap == null ? null : snap.qaChat;
+        if (qaChat != null && qaChat.steps != null) {
+            for (int i = 0; i < qaChat.steps.size(); i += 1) {
+                AgentModels.Step step = qaChat.steps.get(i);
                 if (!isAskEntry(step)) continue;
                 String id = safe(step.id);
                 boolean user = "user".equals(step.kind);
@@ -2305,7 +2324,7 @@ final class VideoAiPanel extends LinearLayout {
         setVisible(askPendingStatus, pending);
         if (pending) {
             askPendingStatus.setText(LiveAction.status(
-                snap == null || snap.chat == null ? null : snap.chat.steps, null));
+                qaChat == null ? null : qaChat.steps, null));
         }
         setVisible(askEmpty.root, rows.isEmpty() && !pending);
         updateAskComposer();
@@ -2466,7 +2485,7 @@ final class VideoAiPanel extends LinearLayout {
             for (int i = 0; i < step.images.size(); i += 1) {
                 AgentModels.ImageRef ref = step.images.get(i);
                 if (ref == null) continue;
-                File file = store.imageFile(chatId, ref);
+                File file = store.imageFile(qaChatId == null || qaChatId.isEmpty() ? chatId : qaChatId, ref);
                 if (file == null || !file.exists()) continue;
                 ImageView image = new ImageView(context);
                 image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2746,9 +2765,10 @@ final class VideoAiPanel extends LinearLayout {
         boolean askTab = convTab == 2;
         List<ProcessRowData> rows = new ArrayList<>();
         AgentModels.Step reply = null;
-        if (snap != null && snap.chat != null && snap.chat.steps != null) {
-            for (int i = 0; i < snap.chat.steps.size(); i += 1) {
-                AgentModels.Step step = snap.chat.steps.get(i);
+        AgentModels.Chat conversationSource = snap == null ? null : (askTab ? snap.qaChat : snap.chat);
+        if (conversationSource != null && conversationSource.steps != null) {
+            for (int i = 0; i < conversationSource.steps.size(); i += 1) {
+                AgentModels.Step step = conversationSource.steps.get(i);
                 if (step == null) continue;
                 String kind = safe(step.kind);
                 String id = safe(step.id);
@@ -2800,7 +2820,7 @@ final class VideoAiPanel extends LinearLayout {
         if (showSkeleton) {
             String fallback = !askTab && snap != null && snap.analyzing ? "正在分析视频" : null;
             conversationPendingStatus.setText(LiveAction.status(
-                snap == null || snap.chat == null ? null : snap.chat.steps, fallback));
+                conversationSource == null ? null : conversationSource.steps, fallback));
         }
         setVisible(conversationEmpty.root, empty && !running);
     }

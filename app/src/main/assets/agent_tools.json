@@ -260,6 +260,12 @@
    "label": "观看统计",
    "description": "查询首页视频流里最近点开过的视频及观看时长/进度；可按最近几天或单个 bvid 查询。",
    "timeout_s": 60
+  },
+  {
+   "name": "video_analysis",
+   "label": "视频分析",
+   "description": "实时读取视频已有的速览、进阶分析和时间轴结果；数据库里没有时返回 available=false。",
+   "timeout_s": 30
   }
  ],
  "labels": {
@@ -313,7 +319,8 @@
   "web_search": "网页搜索",
   "analyze_taste": "分析偏好",
   "watch_stats": "观看统计",
-  "insight_update": "细化信息点"
+  "insight_update": "细化信息点",
+  "video_analysis": "视频分析"
  },
  "tools": [
   {
@@ -1676,6 +1683,23 @@
       "bvid": {
        "type": "string",
        "description": "可选：只看某一个视频的观看记录，此时忽略 days。"
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "video_analysis",
+    "description": "读取某个视频的「AI 陪看」实时分析结果：速览段落（overview）、进阶分析信息点（insights）和时间轴分段（timeline）。回答用户关于当前视频的提问、追问，或需要引用、核对已有速览、分析、时间轴内容时优先调用。每次调用都会实时读取最新数据库/内存数据（包括仍在生成中的草稿）；bvid 省略时读取当前视频；如果数据库里还没有该视频的分析，返回 available=false。",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "bvid": {
+       "type": "string",
+       "description": "可选：要读取分析结果的视频 BV 号；省略时读取当前视频/正在对话的视频。"
       }
      },
      "required": []
