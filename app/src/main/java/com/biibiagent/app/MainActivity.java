@@ -122,6 +122,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean playerLandscapeSuppressed = false;
     private boolean playerPromptLandscape = false;
     private boolean playerPhysicalLandscape = false;
+    private int lastKnownOrientationDegrees = -1;
 
     @Override // android.app.Activity
     protected void onCreate(Bundle savedInstanceState) {
@@ -1248,6 +1249,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.playerLandscapeSuppressed = false;
             this.playerPromptLandscape = false;
             this.playerPhysicalLandscape = false;
+            this.lastKnownOrientationDegrees = -1;
             int startOrientation = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
             if (getRequestedOrientation() != startOrientation) {
                 setRequestedOrientation(startOrientation);
@@ -1344,6 +1346,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerLandscapeSuppressed = false;
         this.playerPromptLandscape = false;
         this.playerPhysicalLandscape = false;
+        this.lastKnownOrientationDegrees = -1;
         this.playerOpening = false;
         configurePip(false);
         ImmersiveFeedView.Handoff handback = null;
@@ -1591,9 +1594,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private void refreshPageOrientation() {
         if (!isPlayerPageVisible()) {
-            endPlayerOrientationTracking();
-            int target = isDouyinFeedRotatable()
-                ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            boolean feedRotatable = isDouyinFeedRotatable();
+            if (feedRotatable) beginPlayerOrientationTracking();
+            else endPlayerOrientationTracking();
+            // Reverse portrait is never requested. Douyin feed may rotate to
+            // landscape through the orientation listener, all other pages stay portrait.
+            int target = feedRotatable && lastKnownOrientationDegrees >= 0
+                && isLandscapeDegrees(lastKnownOrientationDegrees)
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
             if (target == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
                 // Never leave a non-video page visible in landscape while the window rotates.
@@ -1620,10 +1628,21 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     if (orientation == -1) {
                         return;
                     }
+                    MainActivity.this.lastKnownOrientationDegrees = orientation;
+                    if (MainActivity.this.overlay == null) {
+                        if (!MainActivity.this.isDouyinFeedRotatable()) return;
+                        int target = isLandscapeDegrees(orientation)
+                            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                        if (MainActivity.this.getRequestedOrientation() != target) {
+                            MainActivity.this.setRequestedOrientation(target);
+                        }
+                        return;
+                    }
                     boolean popupMode = PlaybackOrientation.mode(MainActivity.this) == PlaybackOrientation.POPUP;
+                    boolean landscape = isLandscapeDegrees(orientation);
+                    boolean uprightPortrait = orientation < 45 || orientation >= 315;
                     if (popupMode) {
-                        boolean landscape = isLandscapeDegrees(orientation);
-                        boolean uprightPortrait = orientation < 45 || orientation >= 315;
                         if (MainActivity.this.playerPromptLandscape) {
                             // Landscape was entered by tapping the POPUP prompt; when the
                             // phone is physically upright again, return to portrait.
@@ -1658,23 +1677,20 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                         }
                         return;
                     }
-                    if (!MainActivity.this.playerLandscapeSuppressed) {
-                        return;
-                    }
-                    if (isLandscapeDegrees(orientation)) {
-                        return;
-                    }
-                    // Phone is upright again: release the FREE-mode half-screen hold.
-                    MainActivity.this.playerLandscapeSuppressed = false;
-                    if (MainActivity.this.overlay != null) {
+                    // FREE mode: drive landscape/portrait ourselves so upside-down
+                    // portrait is treated as normal upright portrait (no reverse portrait).
+                    if (MainActivity.this.playerLandscapeSuppressed) {
+                        if (landscape) return;
+                        MainActivity.this.playerLandscapeSuppressed = false;
                         MainActivity.this.applyPlayerOrientationForMode();
                         MainActivity.this.beginPlayerOrientationTracking();
+                        return;
                     }
+                    MainActivity.this.applyPlayerOrientationForMode();
                 }
             };
         }
-        boolean need = this.overlay != null
-            && (PlaybackOrientation.mode(this) == PlaybackOrientation.POPUP || this.playerLandscapeSuppressed);
+        boolean need = this.overlay != null || isDouyinFeedRotatable();
         if (need && this.playerOrientationListener.canDetectOrientation()) {
             this.playerOrientationListener.enable();
         } else {
@@ -1702,9 +1718,19 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             }
             return;
         }
-        int target = this.playerPromptLandscape
-            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            : PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
+        int target;
+        if (this.playerPromptLandscape) {
+            target = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        } else if (PlaybackOrientation.mode(this) == PlaybackOrientation.POPUP) {
+            target = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        } else {
+            // FREE mode: landscape only when physically sideways; upside-down
+            // portrait (135..225) maps to normal portrait, never reverse portrait.
+            target = this.lastKnownOrientationDegrees >= 0
+                && isLandscapeDegrees(this.lastKnownOrientationDegrees)
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        }
         if (getRequestedOrientation() != target) {
             setRequestedOrientation(target);
         }
@@ -2937,6 +2963,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerLandscapeSuppressed = false;
         this.playerPromptLandscape = false;
         this.playerPhysicalLandscape = false;
+        this.lastKnownOrientationDegrees = -1;
         try {
             setRequestedOrientation(1);
         } catch (Throwable ignored) {

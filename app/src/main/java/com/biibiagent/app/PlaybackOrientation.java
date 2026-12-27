@@ -81,11 +81,13 @@ final class PlaybackOrientation {
         return nextMode;
     }
 
-    /** Requested Activity orientation when no prompt-landscape override is active. */
+    /**
+     * Base requested orientation. Both modes start portrait; FREE-mode landscape
+     * is driven by MainActivity's orientation listener so reverse portrait
+     * (upside-down portrait, front camera at bottom) is never used.
+     */
     static int requestedOrientation(int mode) {
-        return mode == POPUP
-            ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            : ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
+        return ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
     }
 
     static String label(Context context, int mode) {

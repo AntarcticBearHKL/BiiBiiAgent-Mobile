@@ -277,6 +277,13 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private boolean rotatePromptVisible;
     private int rotatePromptRotation = 270;
     private boolean rotatePromptReversed;
+    private static final long ROTATE_PROMPT_AUTO_HIDE_MS = 3000L;
+    private final Runnable rotatePromptAutoHideRunnable = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            autoDismissRotatePrompt();
+        }
+    };
     private final TextView[] tabLabels;
     private long tabLockUntil;
     private ValueAnimator tabSwitchAnimator;
@@ -4054,6 +4061,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         Haptics.tap(view);
         if (this.destroyed || this.closing || this.landscapeStage) return;
         this.rotatePromptVisible = false;
+        cancelRotatePromptAutoHide();
         applyDockPromptState();
         Activity host = activity();
         if (host instanceof MainActivity) {
@@ -4125,8 +4133,41 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         });
     }
 
+    private void cancelRotatePromptAutoHide() {
+        if (this.main != null) this.main.removeCallbacks(this.rotatePromptAutoHideRunnable);
+    }
+
+    private void scheduleRotatePromptAutoHide() {
+        if (this.main == null) return;
+        this.main.removeCallbacks(this.rotatePromptAutoHideRunnable);
+        this.main.postDelayed(this.rotatePromptAutoHideRunnable, ROTATE_PROMPT_AUTO_HIDE_MS);
+    }
+
+    private void autoDismissRotatePrompt() {
+        if (this.destroyed || this.closing || !this.rotatePromptVisible) return;
+        this.rotatePromptVisible = false;
+        cancelRotatePromptAutoHide();
+        final View prompt = this.rotatePromptView;
+        if (prompt == null) {
+            applyDockPromptState();
+            return;
+        }
+        prompt.animate().cancel();
+        prompt.animate().alpha(0.0f).setDuration(180L)
+            .setInterpolator(DrawerMotion.easeOut())
+            .withEndAction(new Runnable() {
+                @Override // java.lang.Runnable
+                public void run() {
+                    prompt.setTranslationX(0.0f);
+                    prompt.setAlpha(1.0f);
+                    applyDockPromptState();
+                }
+            }).start();
+    }
+
     private void dismissRotatePrompt(int direction) {
         this.rotatePromptVisible = false;
+        cancelRotatePromptAutoHide();
         final View prompt = this.rotatePromptView;
         if (prompt == null) {
             applyDockPromptState();
@@ -4189,6 +4230,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         if (this.rotatePromptVisible == next) return;
         this.rotatePromptVisible = next;
+        if (next) scheduleRotatePromptAutoHide();
+        else cancelRotatePromptAutoHide();
         applyDockPromptState();
         if (next && this.rotatePromptView != null) {
             this.rotatePromptView.setAlpha(0.0f);
@@ -4199,6 +4242,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void applyDockPromptState() {
         boolean show = this.rotatePromptVisible;
+        if (!show) cancelRotatePromptAutoHide();
         if (this.rotatePromptView != null) {
             this.rotatePromptView.animate().cancel();
             this.rotatePromptView.setTranslationX(0.0f);
