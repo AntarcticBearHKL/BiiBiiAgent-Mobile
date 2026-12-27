@@ -1621,9 +1621,24 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                         return;
                     }
                     boolean popupMode = PlaybackOrientation.mode(MainActivity.this) == PlaybackOrientation.POPUP;
-                    if (popupMode && !MainActivity.this.playerPromptLandscape) {
+                    if (popupMode) {
                         boolean landscape = isLandscapeDegrees(orientation);
                         boolean uprightPortrait = orientation < 45 || orientation >= 315;
+                        if (MainActivity.this.playerPromptLandscape) {
+                            // Landscape was entered by tapping the POPUP prompt; when the
+                            // phone is physically upright again, return to portrait.
+                            if (uprightPortrait) {
+                                MainActivity.this.playerPromptLandscape = false;
+                                MainActivity.this.playerPhysicalLandscape = false;
+                                MainActivity.this.playerLandscapeSuppressed = false;
+                                if (MainActivity.this.overlay != null) {
+                                    MainActivity.this.overlay.setRotatePromptVisible(false);
+                                }
+                                MainActivity.this.applyPlayerOrientationForMode();
+                                MainActivity.this.beginPlayerOrientationTracking();
+                            }
+                            return;
+                        }
                         if (landscape && !isLandscapeConfiguration()) {
                             int rotation = orientation >= 225 ? 270 : 90;
                             if (!MainActivity.this.playerPhysicalLandscape) {
