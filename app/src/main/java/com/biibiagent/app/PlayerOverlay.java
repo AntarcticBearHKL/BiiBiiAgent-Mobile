@@ -73,6 +73,8 @@ import org.json.JSONObject;
 /* JADX INFO: loaded from: classes3.dex */
 final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Listener {
     private static final float EDGE_LANE_DP = 64.0f;
+    // Portrait fullscreen: lift the progress panel above the bottom-left/right buttons.
+    private static final float FULLSCREEN_PANEL_BOTTOM_DP = 46.0f;
     static final String PREF_GUIDE_EDGE = "player_guide_edge_v1";
     static final String PREF_GUIDE_FULLSCREEN = "player_guide_full_v1";
     static final String PREF_GUIDE_AR = "player_guide_ar_v1";
@@ -2183,6 +2185,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         return Math.round(width * (landscape ? 0.72f : 0.90f));
     }
 
+    private int fullscreenPanelBottomPx() {
+        return this.navInset + NativeTheme.dp(getContext(), FULLSCREEN_PANEL_BOTTOM_DP);
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void layoutStage() {
         if (this.pipMode) {
@@ -2257,7 +2263,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     this.portraitStageFraction = 1.0f;
                     this.portraitStageTarget = 1.0f;
                     int panelHeight = NativeTheme.dp(getContext(), 100.0f);
-                    int panelBottom = NativeTheme.dp(getContext(), 18.0f);
+                    int panelBottom = fullscreenPanelBottomPx();
                     int panelWidth3 = progressPanelWidth(width, false);
                     panelParams.width = panelWidth3;
                     panelParams.height = panelHeight;
@@ -3095,7 +3101,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         int panelHeight = NativeTheme.dp(getContext(), 100.0f);
         int panelWidth = progressPanelWidth(width, false);
         int halfPanelTop = ((this.statusInset + baseVideoHeight()) - panelHeight) - NativeTheme.dp(getContext(), 8.0f);
-        int fullPanelTop = ((height - NativeTheme.dp(getContext(), 18.0f)) - this.navInset) - panelHeight;
+        int fullPanelTop = (height - fullscreenPanelBottomPx()) - panelHeight;
         int panelTop = full ? fullPanelTop : halfPanelTop;
         FrameLayout.LayoutParams panelParams = (FrameLayout.LayoutParams) this.bottomPanel.getLayoutParams();
         if (panelParams.width != panelWidth || panelParams.height != panelHeight || panelParams.gravity != 49
@@ -3176,7 +3182,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         int panelHeight = NativeTheme.dp(getContext(), 100.0f);
         int halfPanelTop = ((this.statusInset + videoHeight) - panelHeight) - NativeTheme.dp(getContext(), 8.0f);
-        int fullPanelTop = ((height - NativeTheme.dp(getContext(), 18.0f)) - this.navInset) - panelHeight;
+        int fullPanelTop = (height - fullscreenPanelBottomPx()) - panelHeight;
         this.panelTopPx = Math.round(halfPanelTop + ((fullPanelTop - halfPanelTop) * f));
         this.videoBottomPx = stageTop + stageHeight;
         if (this.bottomPanel.getVisibility() != 8) {
@@ -3289,7 +3295,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         cancelBackdropResume();
         int width = getWidth();
         int height = getHeight();
-        updateFullscreenButton();
         this.videoStage.setTranslationY(0.0f);
         if (full) {
             hideSystemBars();
@@ -3298,6 +3303,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.seekBubble.setVisibility(8);
             applyHalfScreenBars();
         }
+        // Update after controlsVisible is settled so exiting fullscreen restores
+        // the half-screen button immediately (controls are always hidden there).
+        updateFullscreenButton();
         applyPortraitStageFraction(full ? 1.0f : 0.0f);
         if (width > 0 && height > 0 && width <= height) {
             positionPortraitPanelsForSettle(width, height, full);
@@ -3972,7 +3980,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.orientationToggle.setContentDescription("播放方向：" + PlaybackOrientation.label(getContext(), mode) + "，点击切换");
         updateQuickOrientation(mode);
         boolean show = !this.pipMode && !this.closing && !this.destroyed
-            && (this.landscapeStage ? this.controlsVisible : !this.controlsVisible);
+            && ((this.landscapeStage || this.portraitFullscreen) ? this.controlsVisible : !this.controlsVisible);
         this.orientationToggle.setVisibility(show ? 0 : 8);
     }
 
@@ -4299,7 +4307,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             return;
         }
         boolean show = !this.closing && !this.destroyed && !this.quickBarVisible
-            && (this.landscapeStage ? this.controlsVisible : !this.controlsVisible);
+            && ((this.landscapeStage || this.portraitFullscreen) ? this.controlsVisible : !this.controlsVisible);
         int icon;
         String description;
         if (this.landscapeStage) {
