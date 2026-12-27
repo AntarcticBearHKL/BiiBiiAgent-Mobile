@@ -1623,13 +1623,19 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     boolean popupMode = PlaybackOrientation.mode(MainActivity.this) == PlaybackOrientation.POPUP;
                     if (popupMode && !MainActivity.this.playerPromptLandscape) {
                         boolean landscape = isLandscapeDegrees(orientation);
+                        boolean uprightPortrait = orientation < 45 || orientation >= 315;
                         if (landscape && !isLandscapeConfiguration()) {
                             int rotation = orientation >= 225 ? 270 : 90;
-                            MainActivity.this.playerPhysicalLandscape = true;
-                            if (MainActivity.this.overlay != null) {
-                                MainActivity.this.overlay.setRotatePromptVisible(true, rotation);
+                            if (!MainActivity.this.playerPhysicalLandscape) {
+                                MainActivity.this.playerPhysicalLandscape = true;
+                                if (MainActivity.this.overlay != null) {
+                                    MainActivity.this.overlay.setRotatePromptVisible(true, rotation);
+                                }
+                            } else if (MainActivity.this.overlay != null) {
+                                MainActivity.this.overlay.updateRotatePromptRotation(rotation);
                             }
-                        } else if (!landscape && MainActivity.this.playerPhysicalLandscape) {
+                        } else if (uprightPortrait && MainActivity.this.playerPhysicalLandscape) {
+                            // Only returning to upright portrait resets the prompt for the next rotation.
                             MainActivity.this.playerPhysicalLandscape = false;
                             if (MainActivity.this.overlay != null) {
                                 MainActivity.this.overlay.setRotatePromptVisible(false);

@@ -273,8 +273,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private int tabPillIndex = -1;
     private LinearLayout rotatePromptView;
     private final TextView[] rotatePromptChars = new TextView[4];
+    private final TextView[] rotatePromptHintChars = new TextView[6];
     private boolean rotatePromptVisible;
-    private int rotatePromptRotation = 90;
+    private int rotatePromptRotation = 270;
     private final TextView[] tabLabels;
     private long tabLockUntil;
     private ValueAnimator tabSwitchAnimator;
@@ -3967,16 +3968,45 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.orientationToggle.setVisibility(show ? 0 : 8);
     }
 
+    private static int rotatePromptGlyphRotation(int orientationDegrees) {
+        // Glyphs counter-rotate against the physical screen so they read upright
+        // when the phone is held sideways. orientation 90 -> glyph 270, 270 -> 90.
+        if (orientationDegrees >= 225) return 90;
+        if (orientationDegrees >= 45 && orientationDegrees < 135) return 270;
+        return 0;
+    }
+
     private LinearLayout createRotatePrompt() {
         final Context context = getContext();
         LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(0, 0, 0, 0);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, 0, 0, NativeTheme.dp(context, 4.0f));
         box.setBackground(null);
         box.setClickable(true);
         box.setFocusable(true);
         box.setContentDescription("横屏观看，左右滑动关闭");
+
+        LinearLayout hintRow = new LinearLayout(context);
+        hintRow.setOrientation(LinearLayout.HORIZONTAL);
+        hintRow.setGravity(Gravity.CENTER);
+        String hint = "左右滑动关闭";
+        for (int i = 0; i < rotatePromptHintChars.length; i += 1) {
+            TextView ch = new TextView(context);
+            ch.setText(String.valueOf(hint.charAt(i)));
+            ch.setTextSize(2, 9.5f);
+            ch.setTypeface(NativeTheme.titleTypeface());
+            ch.setTextColor(0xCCFB7299);
+            ch.setSingleLine(true);
+            ch.setIncludeFontPadding(false);
+            ch.setGravity(Gravity.CENTER);
+            ch.setRotation(this.rotatePromptRotation);
+            hintRow.addView(ch, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 13.0f), NativeTheme.dp(context, 14.0f)));
+            this.rotatePromptHintChars[i] = ch;
+        }
+        box.addView(hintRow, new LinearLayout.LayoutParams(-2, -2));
+
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
@@ -3995,7 +4025,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 NativeTheme.dp(context, 21.0f), NativeTheme.dp(context, 24.0f)));
             this.rotatePromptChars[i] = ch;
         }
-        box.addView(row, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-2, -2);
+        rowLp.topMargin = NativeTheme.dp(context, 1.0f);
+        box.addView(row, rowLp);
         box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
@@ -4107,16 +4139,24 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         setRotatePromptVisible(visible, this.rotatePromptRotation);
     }
 
+    void updateRotatePromptRotation(int orientationDegrees) {
+        if (this.destroyed || this.closing) return;
+        int normalized = rotatePromptGlyphRotation(orientationDegrees);
+        if (normalized == 0) return;
+        this.rotatePromptRotation = normalized;
+        for (TextView ch : this.rotatePromptChars) {
+            if (ch != null) ch.setRotation(normalized);
+        }
+        for (TextView ch : this.rotatePromptHintChars) {
+            if (ch != null) ch.setRotation(normalized);
+        }
+    }
+
     void setRotatePromptVisible(boolean visible, int orientationDegrees) {
         if (this.destroyed || this.closing) return;
-        int normalized = orientationDegrees >= 225 ? 270
-            : (orientationDegrees >= 45 && orientationDegrees < 135 ? 90 : this.rotatePromptRotation);
         boolean next = visible && PlaybackOrientation.mode(getContext()) == PlaybackOrientation.POPUP;
         if (next) {
-            this.rotatePromptRotation = normalized;
-            for (TextView ch : this.rotatePromptChars) {
-                if (ch != null) ch.setRotation(normalized);
-            }
+            updateRotatePromptRotation(orientationDegrees);
         }
         if (this.rotatePromptVisible == next) return;
         this.rotatePromptVisible = next;
