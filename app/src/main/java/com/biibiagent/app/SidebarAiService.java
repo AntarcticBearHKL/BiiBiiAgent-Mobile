@@ -61,16 +61,16 @@ final class SidebarAiService {
 
     private static final String SIDEBAR_BVID_RULE = "调用需要 bvid 的工具时可省略或使用当前视频 BV，不要填 BV1 或猜其他编号；默认只围绕当前视频，不主动使用知识库、收藏夹、私信、工作区、画报等无关或有副作用的工具。";
 
-    private static final String SIDEBAR_AD_SIGNALS = "口播广告、恰饭、品牌赞助、商单、带货、贴片/软广等（常见信号：本期视频由某品牌赞助/支持、感谢品牌方、口播推荐、优惠码/折扣/购买链接/扫码/下单/抽奖等）";
-    private static final String SIDEBAR_AD_RULE = "发现广告/推广时必须把它单独切为一段（边界贴近广告开始和结束，不混在正常内容段里），标题明确点出广告/推广，reason 概括推广内容，is_ad=true；正常内容 is_ad=false；不要漏标，也不要把普通提及品牌误标为广告；广告段不受常规段数限制；无官方字幕时结合简介、评论、弹幕和画面里的品牌露出/口播线索判断。";
+    private static final String SIDEBAR_AD_SIGNALS = "口播广告、恰饭、广子、硬广、软广/贴片、冠名、品牌赞助、商单、带货、植入、下载/注册/试玩引导、优惠码/折扣/优惠券/购买链接/扫码/下单/抽奖等（常见信号：本期视频由某品牌赞助/支持/冠名、感谢品牌方、口播推荐某产品、口播提到优惠码/折扣/购买链接/扫码/下单/抽奖、品牌广告画面/角标/购买入口露出等）";
+    private static final String SIDEBAR_AD_RULE = "必须严格排查整期视频里的广告/推广，逐段检查，不能只看有没有出现“广告”二字，也不能因为字幕没命中关键词就跳过；发现广告/推广时必须把它从前后正常内容中单独切出来（不混在正常内容段里），并明确识别广告的开始和结束时间：广告段的 start_s 必须是广告实际开始的秒数、end_s 必须是广告实际结束的秒数（精确到秒，不能把广告前后的正常内容包进去，也不能把包含广告的粗分段整段标成广告；end_s 必须大于 start_s）；该段 title 明确点出广告/推广，reason 概括推广的品牌/产品或卖点，is_ad=true；正常内容 is_ad=false；不要漏标，也不要把普通提及品牌误标为广告；广告段不受常规段数限制；无官方字幕时结合简介、评论、弹幕和画面里的品牌露出/口播/贴片线索判断，必要时用 watch_clip 查看广告开始和结束附近的画面确认边界；提交前逐条复核所有 is_ad=true 片段的开始时间、结束时间以及前后相邻段是否被误标。";
     private static final Pattern AD_CUE_HINT = Pattern.compile(
-        "广告|恰饭|广子|硬广|软广|赞助|推广|带货|商单|金主|品牌方|特约|合作伙伴|优惠|折扣|优惠券|领券|购买|下单|抢购|限时|福利|抽奖|口令|扫码|二维码|下载|注册|试玩|试用|新品|代言|联名|立减|满减|包邮|专属|本期视频由|感谢.{0,12}支持");
+        "广告|恰饭|广子|硬广|软广|贴片|赞助|冠名|植入|口播推荐|口播广告|推广|带货|商单|金主|品牌方|品牌露出|特约|合作伙伴|优惠|折扣|优惠券|领券|购买|下单|抢购|限时|福利|抽奖|口令|扫码|二维码|下载|注册|试玩|试用|新品|代言|联名|立减|满减|包邮|专属|本期视频由|本期由.{0,12}(赞助|支持|冠名)|感谢.{0,12}支持");
 
     private static final String SIDEBAR_QUICK_PROMPT = "你是哔哔姬 AI 陪看的快速初稿生成器。只根据当前视频材料，通过工具写入有把握的粗稿，后续定稿再补充完整：\n"
         + "- 速览：overview_add 写入 60–150 字摘要（需要时可多段），说明主题和大致内容，不分点编号。\n"
-        + "- 分段：clips_set 提交覆盖整期的粗略分段（0 秒到片尾连续覆盖、首尾相接，3–6 段，发现广告可额外单独分段；很短的视频 1–3 段），每段 title 简短点题、reason 一句话总结，并额外判断返回 is_ad 布尔值（该段是否为推广/广告内容，是写 true，否则 false）。\n"
-        + "- 广告识别：" + SIDEBAR_AD_RULE + "\n"
-        + "- 时间用视频总秒数（纯数字，end_s > start_s，例如 6:32 写 392）。\n"
+        + "- 分段：clips_set 提交覆盖整期的粗略分段（0 秒到片尾连续覆盖、首尾相接、3–6 段；发现广告/推广必须额外单独切出广告段并写准广告实际开始和结束时间；很短的视频 1–3 段），每段 title 简短点题、reason 一句话总结，并额外判断返回 is_ad 布尔值（该段是否为推广/广告内容，是写 true，否则 false）。\n"
+        + "- 广告识别（必须严格逐段排查，优先保证不漏标且广告起止时间准确）：" + SIDEBAR_AD_RULE + "\n"
+        + "- 时间用视频总秒数（纯数字，end_s > start_s，例如 6:32 写 392）；广告段的 start_s/end_s 必须是广告实际开始/结束的秒数，不能写成整段粗略边界。\n"
         + "- 把 overview_add 和 clips_set 放在同一轮调用，并把该轮 assistant 的 content 写成“完成”；回复正文只写“完成”，不输出摘要或解释。\n"
         + "- 官方字幕可能是 B 站 AI 自动识别的人声或背景音乐歌词（如带 ♪、歌词式重复句、与标题/分区明显无关）。若字幕明显是歌词而非视频讲解，不要把歌词当成视频主题；速览只按标题/简介/分区写保守内容，留待定稿用画面补全。\n"
         + "- 只写材料能直接确认的内容，不确定的细节省略或写得保守，不编造、不写占位句。\n"
@@ -86,15 +86,15 @@ final class SidebarAiService {
         + "内容要求：\n"
         + "- overview：最终 2–3 段连贯自然段，合计约 220–380 字（每段≤140 字），写清主题、展开思路、关键内容、亮点和结尾；禁止分点、编号或一行一条要点。用 overview_add / overview_update / overview_remove 写入或调整。\n"
         + "- insights：用 insight_add 逐条写入（section 同名追加、不存在则自动新建；每条含短标题 title 和具体说明 text：是什么、怎么做、为什么、条件、例子或边界）。label、分组和要点都由你根据内容自拟，按内容逻辑组织，不套模板、不按时间流水账、不为了凑格式硬分组；每条要具体自足，写出这期独有的干货、因果、关键细节、反直觉之处和容易被忽略的点，覆盖整期、不重复、不凑数。单条修改用 insight_update（按 state 中的条目 id；也可传 key/value），只有确实需要整体重组或替换全部分组时才用 insight_set（内容多时优先拆条写 insight_add，避免输出过长被截断）。只写材料支持的内容，不编造，不确定的细节直接省略或注明未展开，不写空泛占位句或免责声明（不要提“字幕信息有限”之类的话）；用户之后会基于这些信息点做衍生 AI 对话，要准确、可直接引用。\n"
-        + "- clips：是整期视频的完整分段与逐段总结，不是精彩片段摘选。已有完整分段后，可用 clip_add 在确认的边界插入或切分（自动切开重叠原分段并保持整期连续覆盖），用 clip_update 按 state 里的 id 完善 title / reason / is_ad；需要整体重写或 clips 为空/未完整覆盖整期时，用 clips_set 提交包含所有段的完整 clips 数组：从 0 秒到视频结尾连续覆盖（第一段 start_s=0，最后一段 end_s=视频总时长，相邻段 end_s=下一段 start_s），不留空、不重叠、不漏段。按真实内容或讲解转折切分，不按固定时长机械均分，不设数量上限，也不为了凑段数硬拆；同一时间段不要重复切分。每段必须同时有 start_s 和 end_s（视频总秒数纯数字，end_s > start_s；mm:ss 先换算：6:32=392），title 简短点题（约≤48 字），reason 用 1 句完整的话（约 20–50 字）总结核心内容、结论或关键细节，不能写空话；每段还必须额外判断并返回 is_ad 布尔值：该段属于推广/广告内容（广告口播、品牌赞助、带货、贴片/软广等）写 true，否则写 false，不能省略。若 clips_set 返回覆盖或连续性错误，按错误修正后重新提交完整数组。\n"
-        + "- 广告识别（必须逐段检查，不能只看有没有出现“广告”二字）：" + SIDEBAR_AD_RULE + " 广告信号包括" + SIDEBAR_AD_SIGNALS + "；广告前后的正常内容不能一起标成广告，发现广告边界后立即用 clip_add 切出独立广告段并用 clip_update/clips_set 修正原分段，避免自动跳过时误跳正常内容。\n"
+        + "- clips：是整期视频的完整分段与逐段总结，不是精彩片段摘选。已有完整分段后，可用 clip_add 在确认的边界插入或切分（自动切开重叠原分段并保持整期连续覆盖），用 clip_update 按 state 里的 id 完善 title / reason / is_ad；需要整体重写或 clips 为空/未完整覆盖整期时，用 clips_set 提交包含所有段的完整 clips 数组：从 0 秒到视频结尾连续覆盖（第一段 start_s=0，最后一段 end_s=视频总时长，相邻段 end_s=下一段 start_s），不留空、不重叠、不漏段。按真实内容或讲解转折切分，不按固定时长机械均分，不设数量上限，也不为了凑段数硬拆；同一时间段不要重复切分。每段必须同时有 start_s 和 end_s（视频总秒数纯数字，end_s > start_s；mm:ss 先换算：6:32=392），title 简短点题（约≤48 字），reason 用 1 句完整的话（约 20–50 字）总结核心内容、结论或关键细节，不能写空话；每段还必须额外判断并返回 is_ad 布尔值：该段属于推广/广告内容（广告口播、品牌赞助、带货、贴片/软广等）写 true，否则写 false，不能省略；is_ad=true 的广告段必须单独切出，start_s/end_s 必须是广告实际开始/结束的秒数，不能把广告前后的正常内容一起标进广告段，也不能只把包含广告的粗分段整段标成广告。若 clips_set 返回覆盖或连续性错误，按错误修正后重新提交完整数组。\n"
+        + "- 广告识别（必须逐段严格排查整期视频，不能只看有没有出现“广告”二字，也不能因为字幕没命中关键词就跳过）：" + SIDEBAR_AD_RULE + " 广告信号包括" + SIDEBAR_AD_SIGNALS + "；广告前后的正常内容不能一起标成广告；确认广告的开始和结束时间后立即用 clip_add 切出独立广告段（start_s/end_s 精确到秒），必要时用 subtitles 读取广告边界附近的字幕、或用 watch_clip 查看广告开始/结束附近的画面来确认起止时间，再用 clip_update/clips_set 修正原分段，避免自动跳过时误跳正常内容或漏跳广告。\n"
         + "- 工具参数严格 JSON：字符串里的引号优先用中文引号「」或转义 \\\"，不要直接写未转义的英文双引号；一次修改内容很多时拆成多次小调用（例如逐条 insight_add）；如果工具返回 JSON 解析失败或参数被截断，立即缩小单次写入量重试。\n"
         + "- 每次修改工具返回里的 state 是最新 JSON（同轮多个修改只在本轮最后一个结果里带完整 state）。只通过工具修改内容，回复正文只写“完成”，不要输出摘要、解释或额外文字。";
 
     private static final String SIDEBAR_FOLLOWUP_GUIDE = "你是哔哔姬 AI 陪看的编辑助手。用户在观看视频时对当前右侧内容提出补充、修改或问题；只依据当前视频材料，不编造，根据当前右侧 JSON 和用户补充处理，需要时调用工具更新 JSON。\n"
         + "- 用户提问涉及当前视频的速览、进阶分析或时间轴时，优先调用 video_analysis 工具实时读取最新结果（数据库/内存中已有的最新数据，包括仍在生成中的部分）；如果返回 available=false 说明分析尚未产出，可直接根据视频材料回答，不要编造。\n"
         + "- 回复极简：能用 1 句确认就不展开，最多 1 句、尽量不超过 20 字；需要回复用户时使用 Markdown 格式（按需加粗/列表/行内代码，保持极简）；不复述 JSON、不解释过程、不列改动。不需要改 JSON 时直接极简回答；需要修改时只通过工具修改，回复正文只做一句极简确认。\n"
-        + "- 修改速览用 overview_add / overview_update / overview_remove；修改单条信息点用 insight_update（按 id，或按 key/value）或 insight_add 新增，整体重构才用 insight_set；修改分段必须用 clips_set 提交完整 clips 数组并继续覆盖整期（从 0 秒到片尾、相邻段首尾相接、不留空不重叠，每段有 start_s / end_s / title / reason / is_ad，时间为总秒数，mm:ss 先换算：6:32=392；is_ad 为布尔值，表示该段是否为推广/广告内容）；广告/推广必须单独成段，不能和正常内容混在同一段。\n"
+        + "- 修改速览用 overview_add / overview_update / overview_remove；修改单条信息点用 insight_update（按 id，或按 key/value）或 insight_add 新增，整体重构才用 insight_set；修改分段必须用 clips_set 提交完整 clips 数组并继续覆盖整期（从 0 秒到片尾、相邻段首尾相接、不留空不重叠，每段有 start_s / end_s / title / reason / is_ad，时间为总秒数，mm:ss 先换算：6:32=392；is_ad 为布尔值，表示该段是否为推广/广告内容）；广告/推广必须单独成段，并写准广告实际开始/结束的 start_s 和 end_s，不能和正常内容混在同一段。\n"
         + "- 修改信息点时保留原有正确内容与组织方式，只增改需要的部分；用户要求换一种整理方式时可重新组织，label、分组和要点由内容或用户要求决定，不套固定分类或模板。\n"
         + "- " + SIDEBAR_JSON_RULE + "\n"
         + "- " + SIDEBAR_BVID_RULE;
@@ -1345,7 +1345,7 @@ final class SidebarAiService {
             clipProps.put("end_s", new JSONObject().put("type", "number").put("description", "这一段结束的总秒数（纯数字），必须大于 start_s；后续段等于下一段 start_s，最后一段必须等于视频总时长"));
             clipProps.put("title", new JSONObject().put("type", "string").put("description", "分段标题（4–16 字左右，具体点明这一段讲什么）"));
             clipProps.put("reason", new JSONObject().put("type", "string").put("description", "这一段的内容总结（1 句，约 20–50 字，讲清核心内容、结论或关键细节）"));
-            clipProps.put("is_ad", new JSONObject().put("type", "boolean").put("description", "这一段是否为推广/广告内容（口播广告、恰饭、品牌赞助、商单、带货、贴片/软广等）。广告段必须单独成段并写 true，普通内容写 false，不要省略。"));
+            clipProps.put("is_ad", new JSONObject().put("type", "boolean").put("description", "这一段是否为推广/广告内容（口播广告、恰饭、品牌赞助、商单、带货、贴片/软广等）。广告段必须单独成段，start_s 和 end_s 必须是广告实际开始/结束的秒数（不能包含前后正常内容），并写 true；普通内容写 false，不要省略。"));
             JSONObject clipSchema = new JSONObject();
             clipSchema.put("type", "object");
             clipSchema.put("properties", clipProps);
@@ -1366,7 +1366,7 @@ final class SidebarAiService {
             propsClipAdd.put("end_s", new JSONObject().put("type", "number").put("description", "新增/覆盖分段的结束总秒数（纯数字），必须大于 start_s。"));
             propsClipAdd.put("title", new JSONObject().put("type", "string").put("description", "分段标题（4–16 字左右，具体点明这一段讲什么）。"));
             propsClipAdd.put("reason", new JSONObject().put("type", "string").put("description", "这一段的内容总结（1 句，约 20–50 字，讲清核心内容、结论或关键细节）。"));
-            propsClipAdd.put("is_ad", new JSONObject().put("type", "boolean").put("description", "这一段是否为推广/广告内容（口播广告、恰饭、品牌赞助、商单、带货、贴片/软广等）。广告段必须单独成段并写 true，普通内容写 false，不要省略。"));
+            propsClipAdd.put("is_ad", new JSONObject().put("type", "boolean").put("description", "这一段是否为推广/广告内容（口播广告、恰饭、品牌赞助、商单、带货、贴片/软广等）。广告段必须单独成段，start_s 和 end_s 必须是广告实际开始/结束的秒数（不能包含前后正常内容），并写 true；普通内容写 false，不要省略。"));
             paramsClipAdd.put("properties", propsClipAdd);
             paramsClipAdd.put("required", new JSONArray().put("start_s").put("end_s").put("title").put("reason").put("is_ad"));
             tools.put(functionTool("clip_add",
@@ -1379,11 +1379,11 @@ final class SidebarAiService {
             propsClipUpdate.put("id", new JSONObject().put("type", "string").put("description", "要修改的分段 id，例如 c60000（来自当前 clips 或 clip_add/clips_set 的结果）。"));
             propsClipUpdate.put("title", new JSONObject().put("type", "string").put("description", "可选：新的分段标题。"));
             propsClipUpdate.put("reason", new JSONObject().put("type", "string").put("description", "可选：新的分段内容总结（1 句，约 20–50 字）。"));
-            propsClipUpdate.put("is_ad", new JSONObject().put("type", "boolean").put("description", "可选：这一段是否为推广/广告内容（true/false）；广告与正常内容应拆成不同分段，广告段写 true。"));
+            propsClipUpdate.put("is_ad", new JSONObject().put("type", "boolean").put("description", "可选：这一段是否为推广/广告内容（true/false）；广告必须与正常内容拆成不同分段，广告段写 true；如果当前分段同时含广告和正常内容，先用 clip_add 按广告实际开始/结束秒数切出独立广告段，不要直接把粗分段整段标 true。"));
             paramsClipUpdate.put("properties", propsClipUpdate);
             paramsClipUpdate.put("required", new JSONArray().put("id"));
             tools.put(functionTool("clip_update",
-                "修改已有分段的标题、内容总结或广告标记；只传需要修改的字段。id 必须原样取自当前 state.clips[].id，不要按秒数猜。时间边界变化请用 clip_add 覆盖区间（当前必须有完整分段），或用 clips_set 整体重写。广告/推广内容必须与正常内容分开成段并标记 is_ad=true。",
+                "修改已有分段的标题、内容总结或广告标记；只传需要修改的字段。id 必须原样取自当前 state.clips[].id，不要按秒数猜。时间边界变化请用 clip_add 覆盖区间（当前必须有完整分段），或用 clips_set 整体重写。广告/推广内容必须与正常内容分开成段并标记 is_ad=true；标记广告前必须确认广告实际开始的 start_s 和实际结束的 end_s，不能把包含正常内容的粗分段整段标成广告。",
                 paramsClipUpdate));
             return tools;
         } catch (Throwable ignored) {
@@ -1488,7 +1488,7 @@ final class SidebarAiService {
             user.append(sampleCueLines(opened.cues, 90, 6000));
             String adClues = adCueClues(opened, 60, 3200);
             if (!adClues.isEmpty()) {
-                user.append("\n## 疑似广告字幕线索（从全文字幕按关键词抽取，请逐条确认并切出独立广告段、标记 is_ad=true）\n");
+                user.append("\n## 疑似广告字幕线索（从全文字幕按关键词抽取，含字幕起止时间；请逐条确认并切出独立广告段、写准广告实际开始/结束秒数、标记 is_ad=true）\n");
                 user.append(adClues);
             }
         } else {
@@ -1507,7 +1507,7 @@ final class SidebarAiService {
         user.append("\n\n## 本次任务\n基于以上材料渐进完成定稿（已有初稿则保留正确内容并在其上完善）：\n")
             .append("- 先判断材料是否覆盖整期；需要补读时同轮并行发出读取调用（规则见上；每个字幕窗口/每段画面只读一次）。\n")
             .append("- 边读边写：每确认一部分立即用 overview_add / overview_update、insight_add 写入；clips 为空或未完整覆盖时先用 clips_set 提交 0–").append(duration).append(" 秒完整 clips 数组，已有完整分段后再用 clip_add / clip_update 细化。\n")
-            .append("- 最终 overview 2–3 段约 220–380 字、clips 覆盖 0–").append(duration).append(" 秒（每段带 is_ad 广告判断，发现广告必须单独成段并切准边界）、insights 覆盖整期且不重复不凑数；全部完成后本轮 assistant content 写“完成”，还需下一轮查看或修改时留空。");
+            .append("- 最终 overview 2–3 段约 220–380 字、clips 覆盖 0–").append(duration).append(" 秒（每段带 is_ad 广告判断，必须严格排查广告，发现广告必须单独成段并写准广告实际开始和结束的秒数）、insights 覆盖整期且不重复不凑数；全部完成后本轮 assistant content 写“完成”，还需下一轮查看或修改时留空。");
         return user.toString();
     }
 
@@ -1537,7 +1537,8 @@ final class SidebarAiService {
             String text = cue.text == null ? "" : cleanText(cue.text);
             if (text.isEmpty()) continue;
             long startS = Math.max(0L, Math.round(cue.startS));
-            linesList.add("[" + mmss(startS) + " = " + startS + "s] " + clip(text, 180) + "\n");
+            long endS = Math.max(startS, Math.round(cue.endS));
+            linesList.add("[" + mmss(startS) + "–" + mmss(endS) + " = " + startS + "–" + endS + "s] " + clip(text, 180) + "\n");
         }
         if (linesList.isEmpty()) return "";
         // Sample evenly across the whole video so a late ad is not dropped when
@@ -1566,14 +1567,62 @@ final class SidebarAiService {
         return count;
     }
 
-    private static String adReviewPrompt(OpenedVideo opened, JSONObject bundle) {
+    /** Subtitle lines around each already-marked ad's start and end boundaries. */
+    private static String adBoundaryCues(OpenedVideo opened, JSONObject bundle, int maxChars) {
+        if (opened == null || opened.cues == null || opened.cues.isEmpty() || bundle == null) return "";
+        JSONArray clips = bundle.optJSONArray("clips");
+        if (clips == null) return "";
+        Set<Integer> keep = new HashSet<>();
+        for (int i = 0; i < clips.length(); i += 1) {
+            JSONObject clip = clips.optJSONObject(i);
+            if (clip == null || !clipIsAd(clip)) continue;
+            double startS = clip.optDouble("start_s", Double.NaN);
+            double endS = clip.optDouble("end_s", Double.NaN);
+            if (!(startS >= 0.0) || !Double.isFinite(startS)) continue;
+            if (!(endS > startS) || !Double.isFinite(endS)) endS = startS + 5.0;
+            for (int c = 0; c < opened.cues.size(); c += 1) {
+                AgentModels.VideoCue cue = opened.cues.get(c);
+                if (cue == null) continue;
+                double cs = cue.startS;
+                double ce = Math.max(cs, cue.endS);
+                boolean nearStart = ce >= startS - 5.0 && cs <= startS + 5.0;
+                boolean nearEnd = ce >= endS - 5.0 && cs <= endS + 5.0;
+                if (nearStart || nearEnd) keep.add(c);
+            }
+        }
+        if (keep.isEmpty()) return "";
+        List<Integer> indices = new ArrayList<>(keep);
+        Collections.sort(indices);
         StringBuilder out = new StringBuilder();
-        out.append("系统检查：当前 clips 已经有完整分段，但还没有任何一段 is_ad=true。请专门复核整期视频是否包含广告/推广内容。\n");
+        for (Integer index : indices) {
+            AgentModels.VideoCue cue = opened.cues.get(index);
+            if (cue == null) continue;
+            String text = cue.text == null ? "" : cleanText(cue.text);
+            if (text.isEmpty()) continue;
+            long cs = Math.max(0L, Math.round(cue.startS));
+            long ce = Math.max(cs, Math.round(cue.endS));
+            String line = "[" + mmss(cs) + "–" + mmss(ce) + " = " + cs + "–" + ce + "s] " + clip(text, 160) + "\n";
+            if (out.length() + line.length() > maxChars && out.length() > 0) break;
+            out.append(line);
+        }
+        return out.toString();
+    }
+
+    private static String adReviewPrompt(OpenedVideo opened, JSONObject bundle) {
+        int adCount = clipAdCount(bundle);
+        StringBuilder out = new StringBuilder();
+        if (adCount == 0) {
+            out.append("系统检查：当前 clips 已经有完整分段，但还没有任何一段 is_ad=true。请专门、严格地复核整期视频是否包含广告/推广内容（必须逐段排查，不能只看有没有出现“广告”二字，也不能因为字幕没命中关键词就跳过）。\n");
+        } else {
+            out.append("系统检查：当前 clips 已经有完整分段，并已标记 ").append(adCount)
+                .append(" 段广告。请专门复核：① 整期是否还有漏标的广告/推广；② 每个已标记广告段的 start_s 和 end_s 是否准确——必须确认广告实际开始和结束的秒数，不能把广告前后的正常内容包进去，也不能只把含广告的粗分段整段标成广告；③ 边界不准时必须用 clip_add（或 clips_set）切出边界准确的独立广告段并修正 is_ad。\n");
+        }
         out.append("广告信号：").append(SIDEBAR_AD_SIGNALS).append("。\n");
         out.append("处理要求：\n");
-        out.append("- 若发现广告：必须把广告从相邻正常内容中切出来，成为独立的片段（边界尽量贴近广告开始和结束），用 clip_add 切出独立段，或在需要整体调整边界时用 clips_set 提交完整 clips 数组；该段 title 明确点出广告/推广，reason 概括推广内容，is_ad=true。若现有某段整段就是广告，可只用 clip_update 将对应段的 is_ad 改为 true。\n");
+        out.append("- 发现广告：必须把广告从相邻正常内容中单独切出来成为独立片段，start_s 必须贴近广告实际开始秒数、end_s 必须贴近广告实际结束秒数（精确到秒，end_s > start_s）；用 clip_add 切出独立广告段，或在需要整体调整边界时用 clips_set 提交完整 clips 数组；该段 title 明确点出广告/推广，reason 概括推广的品牌/产品或卖点，is_ad=true。\n");
+        out.append("- 已标记的广告段：逐条核对开始和结束时间；如果只标了粗分段、边界包含正常内容或漏掉了部分广告，必须重新切分/调整广告段的 start_s 和 end_s，不能保留不准确的时间范围。\n");
         out.append("- 不要只因为出现品牌或产品名称就误标：只有实际的口播广告、品牌赞助、商单、带货、软广/贴片才写 true；正常内容段保持 is_ad=false。\n");
-        out.append("- 如果确认整期没有广告，不要再调用工具，content 直接回复“完成”。\n");
+        out.append("- 如果确认整期没有广告、且已有广告段的时间都准确，不要再调用工具，content 直接回复“完成”。\n");
         JSONArray clips = bundle == null ? null : bundle.optJSONArray("clips");
         if (clips != null && clips.length() > 0) {
             out.append("- 当前分段（id | 起止秒 | is_ad | 标题）：\n");
@@ -1587,9 +1636,13 @@ final class SidebarAiService {
                     .append(clip(clipTitle(clip), 60)).append("\n");
             }
         }
+        String boundary = adBoundaryCues(opened, bundle, 2200);
+        if (!boundary.isEmpty()) {
+            out.append("- 已标记广告段开始/结束附近的字幕（含字幕起止时间，用于核对广告边界是否准确）：\n").append(boundary);
+        }
         String clues = adCueClues(opened, 80, 4200);
         if (!clues.isEmpty()) {
-            out.append("- 以下是从全文字幕按关键词抽取的可能相关线索（请重点复核，也检查未命中关键词的其他段落）：\n").append(clues);
+            out.append("- 以下是从全文字幕按关键词抽取的可能相关线索（含字幕起止时间；请重点复核，也检查未命中关键词的其他段落）：\n").append(clues);
         } else if (opened != null && !opened.cues.isEmpty()) {
             out.append("- 全文字幕没有命中常见广告关键词；请结合当前分段和已有材料复核，确认没有广告就回复“完成”。\n");
         } else {
@@ -5106,7 +5159,7 @@ final class SidebarAiService {
                                            JSONArray messages, TurnResult result) {
         if (result.adReviewed || stage != SidebarStage.Final) return false;
         JSONObject bundle = taskBundle(bvid);
-        if (bundle == null || !hasClipsContent(bundle) || clipAdCount(bundle) > 0) return false;
+        if (bundle == null || !hasClipsContent(bundle)) return false;
         try {
             messages.put(new JSONObject().put("role", "user")
                 .put("content", adReviewPrompt(opened, bundle)));

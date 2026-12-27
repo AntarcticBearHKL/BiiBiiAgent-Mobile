@@ -211,6 +211,13 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private String adSegmentsBvid = "";
     private long adSegmentsCheckedAtMs = 0L;
     private final List<long[]> adSegments = new ArrayList<>();
+    private SidebarAiService.Listener adBundleListener;
+    private final Runnable adBundleRefreshRunnable = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            onAdBundleChanged();
+        }
+    };
     private long lastTapAt;
     private long layoutChangedAt;
     private int layoutGeneration;
@@ -499,6 +506,22 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.agentEngine = AgentEngine.get(context, cookies, api, this.extras);
         if (item != null && item.bvid != null && !item.bvid.trim().isEmpty()) {
             this.agentEngine.sidebar().focusVideoConversation(item.bvid.trim(), item.title);
+        }
+        final SidebarAiService adSidebar = this.agentEngine == null ? null : this.agentEngine.sidebar();
+        if (adSidebar != null) {
+            this.adBundleListener = new SidebarAiService.Listener() {
+                @Override // com.biibiagent.app.SidebarAiService.Listener
+                public void onSidebarChanged(final String changedBvid) {
+                    if (changedBvid == null || PlayerOverlay.this.item == null
+                        || PlayerOverlay.this.item.bvid == null
+                        || !changedBvid.trim().equals(PlayerOverlay.this.item.bvid.trim())) {
+                        return;
+                    }
+                    PlayerOverlay.this.main.removeCallbacks(PlayerOverlay.this.adBundleRefreshRunnable);
+                    PlayerOverlay.this.main.post(PlayerOverlay.this.adBundleRefreshRunnable);
+                }
+            };
+            adSidebar.addListener(this.adBundleListener);
         }
         this.currentPageCid = item.cid;
         this.sourceView = sourceView;
@@ -1483,51 +1506,155 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (!playing || this.scrubbing || this.closing || this.destroyed) return;
         if (this.item == null || this.item.bvid == null || this.item.bvid.isEmpty()) return;
         if (!PlaybackSettings.skipAd(getContext())) return;
-        String bvid = this.item.bvid;
+        refreshAdSegments(this.item.bvid, false);
+        trySkipAdAt(positionMs);
+    }
+
+    /** Called on the main thread when the video's AI bundle is (re)published. */
+    private void onAdBundleChanged() {
+        if (this.destroyed || this.closing || this.scrubbing) return;
+        if (this.item == null || this.item.bvid == null || this.item.bvid.isEmpty()) return;
+        if (!PlaybackSettings.skipAd(getContext())) return;
+        refreshAdSegments(this.item.bvid, true);
+        if (this.adSegments.isEmpty()) return;
+        long positionMs;
+        boolean playing;
+        try {
+            positionMs = this.engine.player().getCurrentPosition();
+            playing = this.engine.player().isPlaying();
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (playing && positionMs >= 0L) {
+            trySkipAdAt(positionMs);
+        }
+    }
+
+    private void refreshAdSegments(String bvid, boolean force) {
         long now = System.currentTimeMillis();
-        if (!bvid.equals(this.adSegmentsBvid) || now - this.adSegmentsCheckedAtMs >= 1000L) {
-            this.adSegmentsBvid = bvid;
-            this.adSegmentsCheckedAtMs = now;
-            this.adSegments.clear();
-            AgentEngine eng = this.agentEngine;
-            JSONObject bundle = null;
-            try {
-                if (eng != null && eng.sidebar() != null) bundle = eng.sidebar().cachedBundle(bvid);
-            } catch (Throwable ignored) {
-                bundle = null;
+        if (!force && bvid.equals(this.adSegmentsBvid) && now - this.adSegmentsCheckedAtMs < 1000L) {
+            return;
+        }
+        this.adSegmentsBvid = bvid;
+        this.adSegmentsCheckedAtMs = now;
+        this.adSegments.clear();
+        JSONObject bundle = null;
+        AgentEngine eng = this.agentEngine;
+        try {
+            if (eng != null && eng.sidebar() != null) bundle = eng.sidebar().cachedBundle(bvid);
+        } catch (Throwable ignored) {
+            bundle = null;
+        }
+        JSONArray clips = bundle == null ? null : bundle.optJSONArray("clips");
+        if (clips == null && bundle != null) clips = bundle.optJSONArray("highlights");
+        if (clips == null || clips.length() == 0) return;
+        double durationS = this.durationMs > 0L ? this.durationMs / 1000.0 : bundle.optDouble("duration_s", 0.0);
+        double[] starts = new double[clips.length()];
+        for (int i = 0; i < clips.length(); i += 1) {
+            starts[i] = clipTimeSeconds(clips.optJSONObject(i), "start_s");
+        }
+        List<long[]> segments = new ArrayList<>();
+        for (int i = 0; i < clips.length(); i += 1) {
+            JSONObject clip = clips.optJSONObject(i);
+            if (clip == null || !SidebarAiService.clipIsAd(clip)) continue;
+            double startS = clipTimeSeconds(clip, "start_s");
+            if (!(startS >= 0.0) || !Double.isFinite(startS)) continue;
+            double endS = clipTimeSeconds(clip, "end_s");
+            if (!(endS > startS + 0.25)) {
+                // A marked ad must still skip when end_s was omitted or unusable:
+                // use the next chapter boundary, else the video duration.
+                for (int j = i + 1; j < starts.length; j += 1) {
+                    double next = starts[j];
+                    if (Double.isFinite(next) && next > startS + 0.25) {
+                        endS = next;
+                        break;
+                    }
+                }
+                if (!(endS > startS + 0.25) && durationS > startS + 0.25) {
+                    endS = durationS;
+                }
             }
-            JSONArray clips = bundle == null ? null : bundle.optJSONArray("clips");
-            if (clips != null) {
-                for (int i = 0; i < clips.length(); i += 1) {
-                    JSONObject clip = clips.optJSONObject(i);
-                    if (clip == null || !SidebarAiService.clipIsAd(clip)) continue;
-                    double startS = clip.optDouble("start_s", -1.0);
-                    double endS = clip.optDouble("end_s", -1.0);
-                    if (!(startS >= 0.0) || !(endS > startS + 0.25)) continue;
-                    this.adSegments.add(new long[]{Math.round(startS * 1000.0), Math.round(endS * 1000.0)});
+            if (!(endS > startS + 0.25) || !Double.isFinite(endS)) continue;
+            if (durationS > 0.0 && endS > durationS + 1.0) {
+                endS = durationS;
+            }
+            if (!(endS > startS + 0.25)) continue;
+            segments.add(new long[]{Math.round(startS * 1000.0), Math.round(endS * 1000.0)});
+        }
+        if (segments.isEmpty()) return;
+        Collections.sort(segments, new java.util.Comparator<long[]>() {
+            @Override
+            public int compare(long[] a, long[] b) {
+                int c = Long.compare(a[0], b[0]);
+                return c != 0 ? c : Long.compare(a[1], b[1]);
+            }
+        });
+        long[] current = segments.get(0);
+        for (int i = 1; i < segments.size(); i += 1) {
+            long[] next = segments.get(i);
+            if (next[0] <= current[1] + 250L) {
+                if (next[1] > current[1]) current[1] = next[1];
+            } else {
+                this.adSegments.add(current);
+                current = next;
+            }
+        }
+        this.adSegments.add(current);
+    }
+
+    /** Parse a clip time value (seconds number, numeric string or mm:ss). */
+    private static double clipTimeSeconds(JSONObject clip, String key) {
+        if (clip == null || !clip.has(key) || clip.isNull(key)) return Double.NaN;
+        Object raw = clip.opt(key);
+        if (raw instanceof Number) {
+            double value = ((Number) raw).doubleValue();
+            return Double.isFinite(value) ? value : Double.NaN;
+        }
+        if (raw instanceof String) {
+            String text = ((String) raw).trim();
+            if (text.isEmpty()) return Double.NaN;
+            try {
+                double value = Double.parseDouble(text);
+                return Double.isFinite(value) ? value : Double.NaN;
+            } catch (Throwable ignored) {
+            }
+            String[] parts = text.split(":");
+            if (parts.length == 2 || parts.length == 3) {
+                try {
+                    double total = 0.0;
+                    for (String part : parts) total = total * 60.0 + Double.parseDouble(part.trim());
+                    return Double.isFinite(total) ? total : Double.NaN;
+                } catch (Throwable ignored) {
                 }
             }
         }
+        return Double.NaN;
+    }
+
+    private boolean trySkipAdAt(long positionMs) {
+        long now = System.currentTimeMillis();
         for (int i = 0; i < this.adSegments.size(); i += 1) {
             long[] segment = this.adSegments.get(i);
             long startMs = segment[0];
             long endMs = segment[1];
-            if (positionMs < startMs || positionMs >= endMs - 300L) continue;
-            String key = bvid + ":" + startMs;
-            if (key.equals(this.lastAdSkipKey) && now - this.lastAdSkipAtMs < 1500L) return;
+            if (positionMs < startMs || positionMs >= endMs - 200L) continue;
+            String key = this.adSegmentsBvid + ":" + startMs + ":" + endMs;
+            if (key.equals(this.lastAdSkipKey) && now - this.lastAdSkipAtMs < 800L) return false;
             this.lastAdSkipKey = key;
             this.lastAdSkipAtMs = now;
             showAdSkipNotice(startMs, endMs);
-            long target = this.durationMs > 0 ? Math.min(endMs, this.durationMs) : endMs;
+            long target = endMs;
+            if (this.durationMs > 0L) target = Math.min(target, this.durationMs);
             this.engine.seekTo(target);
             this.danmaku.seekTo(target);
-            if (this.durationMs > 0) {
+            if (this.durationMs > 0L) {
                 this.wheel.setProgress(target, this.durationMs);
                 this.grid.setProgress(target, this.durationMs);
             }
             this.lastRenderedProgress = -1L;
-            return;
+            return true;
         }
+        return false;
     }
 
     private static String adClock(long ms) {
@@ -6213,6 +6340,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         Log.i("BiiBiiAgentBack", "destroy child views");
         this.main.removeCallbacks(this.arHintHideRunnable);
         this.main.removeCallbacks(this.adSkipNoticeHideRunnable);
+        this.main.removeCallbacks(this.adBundleRefreshRunnable);
+        if (this.adBundleListener != null) {
+            try {
+                SidebarAiService service = this.agentEngine == null ? null : this.agentEngine.sidebar();
+                if (service != null) service.removeListener(this.adBundleListener);
+            } catch (Throwable ignored) {
+            }
+            this.adBundleListener = null;
+        }
         this.arCaptureToken++;
         this.recycleArStartFrame();
         try { this.arPool.shutdownNow(); } catch (Throwable ignored) {}
