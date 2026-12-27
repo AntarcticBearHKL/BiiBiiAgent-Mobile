@@ -170,7 +170,7 @@ final class PlayerFullscreenCoachView extends View {
         drawCenterCard(canvas, "长按画面 · 2× 加速", "按住视频加速，松开恢复原速",
             cx, centerCardTop, width);
         float sideTop = bottomY - buttonRadius - dp(60f);
-        drawCenterCard(canvas, "左下角 · 侧躺模式", "点击开关侧躺，画面跟随手机旋转",
+        drawCenterCard(canvas, "左下角 · 播放方向", "点击切换 自动横屏 / 锁定竖屏 / 锁定横屏",
             leftX + dp(30f), sideTop, width);
         drawCenterCard(canvas, landscape ? "右下角 · 缩小到半屏" : "右下角 · 退出全屏",
             "点击返回半屏播放", rightX - dp(30f), sideTop, width);

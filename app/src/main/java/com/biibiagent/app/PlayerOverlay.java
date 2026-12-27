@@ -70,7 +70,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /* JADX INFO: loaded from: classes3.dex */
-final class PlayerOverlay extends FrameLayout {
+final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Listener {
     private static final float EDGE_LANE_DP = 64.0f;
     static final String PREF_GUIDE_EDGE = "player_guide_edge_v1";
     static final String PREF_GUIDE_FULLSCREEN = "player_guide_full_v1";
@@ -105,10 +105,12 @@ final class PlayerOverlay extends FrameLayout {
     private float contentSwipeStartY;
     private boolean controlsVisible;
     private final LinearLayout quickBar;
-    private final ImageButton quickSideLyingButton;
-    private final TextView quickSideLyingLabel;
+    private final ImageButton quickOrientationButton;
+    private final TextView quickOrientationLabel;
     private final ImageButton fullscreenButton;
-    private final ImageButton sideLyingToggle;
+    private LinearLayout orientationToggle;
+    private ImageView orientationToggleIcon;
+    private TextView orientationToggleLabel;
     private PlayerVisualGuideView activeGuide;
     private PlayerFullscreenCoachView activeCoach;
     private boolean tutorialPaused;
@@ -328,6 +330,7 @@ final class PlayerOverlay extends FrameLayout {
 
     PlayerOverlay(Context context, BiliApi api, CookieStore cookies, final VideoItem item, View sourceView, ImmersiveFeedView.Handoff handoff, Runnable onClose, LongConsumer onProfile) {
         super(context);
+        PlaybackOrientation.addListener(this);
         boolean bl;
         boolean handoffMedia;
         boolean z;
@@ -845,19 +848,16 @@ final class PlayerOverlay extends FrameLayout {
         this.quickBar.setBackground(quickBg);
         this.quickBar.setElevation(NativeTheme.dp(context, 10.0f));
         this.quickBar.setVisibility(8);
-        this.quickSideLyingButton = quickIcon(R.drawable.ic_side_lying);
-        this.quickSideLyingButton.setOnClickListener(new View.OnClickListener() {
-        final PlayerOverlay f$0 = PlayerOverlay.this;
+        this.quickOrientationButton = quickIcon(PlaybackOrientation.iconRes(PlaybackOrientation.mode(context)));
+        this.quickOrientationButton.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
                 Haptics.tap(view);
-                boolean next = !SideLyingMode.enabled(getContext());
-                SideLyingMode.setEnabled(getContext(), next);
-                updateQuickSideLying(next);
-                updateSideLyingToggle();
+                cyclePlaybackOrientation();
             }
         });
-        this.quickSideLyingLabel = addQuickButton(this.quickSideLyingButton, "侧躺", "侧躺模式", true);
+        this.quickOrientationLabel = addQuickButton(this.quickOrientationButton,
+            PlaybackOrientation.shortLabel(context), "切换播放方向", true);
         ImageButton progressButton = quickIcon(R.drawable.ic_player_progress);
         progressButton.setOnClickListener(new View.OnClickListener() {
         final PlayerOverlay f$0 = PlayerOverlay.this;
@@ -879,19 +879,19 @@ final class PlayerOverlay extends FrameLayout {
         quickParams.gravity = 81;
         quickParams.bottomMargin = NativeTheme.dp(context, 18.0f);
         this.videoStage.addView(this.quickBar, quickParams);
-        updateQuickSideLying(SideLyingMode.enabled(context));
+        updateQuickOrientation(PlaybackOrientation.mode(context));
         this.fullscreenButton = createFullscreenButton();
         FrameLayout.LayoutParams fullscreenParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 44.0f), NativeTheme.dp(context, 44.0f));
         fullscreenParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         fullscreenParams.rightMargin = NativeTheme.dp(context, 10.0f);
         fullscreenParams.bottomMargin = NativeTheme.dp(context, 10.0f);
         this.videoStage.addView(this.fullscreenButton, fullscreenParams);
-        this.sideLyingToggle = createSideLyingToggle();
-        FrameLayout.LayoutParams sideLyingParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 44.0f), NativeTheme.dp(context, 44.0f));
-        sideLyingParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        sideLyingParams.leftMargin = NativeTheme.dp(context, 10.0f);
-        sideLyingParams.bottomMargin = NativeTheme.dp(context, 10.0f);
-        this.videoStage.addView(this.sideLyingToggle, sideLyingParams);
+        this.orientationToggle = createOrientationToggle();
+        FrameLayout.LayoutParams orientationParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 40.0f));
+        orientationParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
+        orientationParams.leftMargin = NativeTheme.dp(context, 10.0f);
+        orientationParams.bottomMargin = NativeTheme.dp(context, 10.0f);
+        this.videoStage.addView(this.orientationToggle, orientationParams);
         updateFullscreenButton();
         this.grid = new GridProgressView(context);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 18.0f));
@@ -3297,7 +3297,7 @@ final class PlayerOverlay extends FrameLayout {
             this.videoBackdrop.setFrameIntervalMs(full ? 120L : 160L);
         }
         scheduleBackdropCaptureResume(120L);
-        updateSideLyingToggle();
+        updateOrientationToggle();
         applyPlayButtonState(this.engine.isPlaying());
         syncTutorialForState();
         maybeOpenPendingArAsk();
@@ -3310,7 +3310,10 @@ final class PlayerOverlay extends FrameLayout {
         }
         this.videoStage.setTranslationY(0.0f);
         resetPull();
-        host.setRequestedOrientation(0);
+        PlaybackOrientation.setMode(getContext(), PlaybackOrientation.LANDSCAPE);
+        if (!(host instanceof MainActivity)) {
+            host.setRequestedOrientation(0);
+        }
         hideSystemBars();
         performHapticFeedback(4);
     }
@@ -3319,6 +3322,11 @@ final class PlayerOverlay extends FrameLayout {
         Activity host = activity();
         if (host == null) {
             return;
+        }
+        // Half-screen is a portrait surface: leaving a locked-landscape player
+        // switches to locked portrait so it cannot immediately bounce back.
+        if (PlaybackOrientation.mode(getContext()) == PlaybackOrientation.LANDSCAPE) {
+            PlaybackOrientation.setMode(getContext(), PlaybackOrientation.PORTRAIT);
         }
         if (host instanceof MainActivity) {
             ((MainActivity) host).armPlayerLandscapeSuppression();
@@ -3864,50 +3872,86 @@ final class PlayerOverlay extends FrameLayout {
         return label;
     }
 
-    private void updateQuickSideLying(boolean enabled) {
-        if (this.quickSideLyingButton == null) {
+    private void updateQuickOrientation(int mode) {
+        if (this.quickOrientationButton == null) {
             return;
         }
-        this.quickSideLyingButton.setColorFilter(enabled ? -1 : NativeTheme.foreground(getContext()));
-        this.quickSideLyingButton.setBackground(enabled
-            ? NativeTheme.rounded(NativeTheme.ACCENT, NativeTheme.dp(getContext(), 21.0f))
-            : null);
-        if (this.quickSideLyingLabel != null) {
-            this.quickSideLyingLabel.setTextColor(enabled ? NativeTheme.ACCENT : NativeTheme.secondary(getContext()));
+        this.quickOrientationButton.setImageResource(PlaybackOrientation.iconRes(mode));
+        this.quickOrientationButton.setColorFilter(NativeTheme.foreground(getContext()));
+        this.quickOrientationButton.setContentDescription("播放方向：" + PlaybackOrientation.label(getContext(), mode));
+        if (this.quickOrientationLabel != null) {
+            this.quickOrientationLabel.setText(PlaybackOrientation.shortLabel(getContext(), mode));
         }
-        this.quickSideLyingButton.setContentDescription(enabled ? "侧躺模式：开" : "侧躺模式：关");
     }
 
-    private ImageButton createSideLyingToggle() {
-        ImageButton button = new ImageButton(getContext());
-        button.setBackgroundColor(0);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int padding = NativeTheme.dp(getContext(), 9.0f);
-        button.setPadding(padding, padding, padding, padding);
-        button.setOnClickListener(new View.OnClickListener() {
+    private void cyclePlaybackOrientation() {
+        int mode = PlaybackOrientation.cycle(getContext());
+        updateOrientationToggle();
+        SideLyingToast.show(getContext(), this, mode);
+    }
+
+    private LinearLayout createOrientationToggle() {
+        LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(NativeTheme.dp(getContext(), 10.0f), 0,
+            NativeTheme.dp(getContext(), 12.0f), 0);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(getContext(), 20.0f)));
+        box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
                 Haptics.tap(view);
-                boolean next = !SideLyingMode.enabled(getContext());
-                SideLyingMode.setEnabled(getContext(), next);
-                updateSideLyingToggle();
+                cyclePlaybackOrientation();
             }
         });
-        return button;
+        ImageView icon = new ImageView(getContext());
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        box.addView(icon, new LinearLayout.LayoutParams(
+            NativeTheme.dp(getContext(), 18.0f), NativeTheme.dp(getContext(), 18.0f)));
+        TextView label = new TextView(getContext());
+        label.setTextSize(2, 11.5f);
+        label.setTypeface(NativeTheme.titleTypeface());
+        label.setTextColor(0xFFFFFFFF);
+        label.setSingleLine(true);
+        label.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-2, -2);
+        labelLp.leftMargin = NativeTheme.dp(getContext(), 4.0f);
+        box.addView(label, labelLp);
+        this.orientationToggleIcon = icon;
+        this.orientationToggleLabel = label;
+        return box;
     }
 
-    private void updateSideLyingToggle() {
-        if (this.sideLyingToggle == null) {
+    @Override // com.biibiagent.app.PlaybackOrientation.Listener
+    public void onPlaybackOrientationChanged(final int mode) {
+        post(new Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                if (!PlayerOverlay.this.destroyed && !PlayerOverlay.this.closing) {
+                    PlayerOverlay.this.updateOrientationToggle();
+                }
+            }
+        });
+    }
+
+    private void updateOrientationToggle() {
+        if (this.orientationToggle == null) {
             return;
         }
-        boolean enabled = SideLyingMode.enabled(getContext());
-        this.sideLyingToggle.setImageResource(enabled ? R.drawable.ic_side_lying_on : R.drawable.ic_side_lying_off);
-        this.sideLyingToggle.setBackground(null);
-        this.sideLyingToggle.setColorFilter(null);
-        this.sideLyingToggle.setContentDescription(enabled ? "侧躺模式：开" : "侧躺模式：关");
+        int mode = PlaybackOrientation.mode(getContext());
+        if (this.orientationToggleIcon != null) {
+            this.orientationToggleIcon.setImageResource(PlaybackOrientation.iconRes(mode));
+        }
+        if (this.orientationToggleLabel != null) {
+            this.orientationToggleLabel.setText(PlaybackOrientation.shortLabel(getContext(), mode));
+        }
+        this.orientationToggle.setContentDescription("播放方向：" + PlaybackOrientation.label(getContext(), mode) + "，点击切换");
+        updateQuickOrientation(mode);
         boolean show = !this.pipMode && !this.closing && !this.destroyed
             && (this.landscapeStage ? this.controlsVisible : !this.controlsVisible);
-        this.sideLyingToggle.setVisibility(show ? 0 : 8);
+        this.orientationToggle.setVisibility(show ? 0 : 8);
     }
 
     private ImageButton createFullscreenButton() {
@@ -3964,7 +4008,7 @@ final class PlayerOverlay extends FrameLayout {
         this.fullscreenButton.setImageResource(icon);
         this.fullscreenButton.setContentDescription(description);
         this.fullscreenButton.setVisibility(show ? 0 : 8);
-        updateSideLyingToggle();
+        updateOrientationToggle();
         updateDrawerStage();
     }
 
@@ -5202,10 +5246,10 @@ final class PlayerOverlay extends FrameLayout {
                 && x >= getWidth() - NativeTheme.dp(getContext(), 64.0f)) {
                 return false;
             }
-            if (this.sideLyingToggle.getVisibility() == 0
+            if (this.orientationToggle.getVisibility() == 0
                 && this.videoBottomPx > 0
                 && y >= this.videoBottomPx - NativeTheme.dp(getContext(), 64.0f) && y <= this.videoBottomPx
-                && x <= NativeTheme.dp(getContext(), 64.0f)) {
+                && x <= NativeTheme.dp(getContext(), 130.0f)) {
                 return false;
             }
             if (!this.landscapeStage && !this.portraitFullscreen && y > this.videoBottomPx
@@ -5303,7 +5347,7 @@ final class PlayerOverlay extends FrameLayout {
             this.videoBackdrop.setVisibility(8);
             this.coverBackdrop.setVisibility(8);
             this.fullscreenButton.setVisibility(8);
-            this.sideLyingToggle.setVisibility(8);
+            this.orientationToggle.setVisibility(8);
             setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
             return;
         }

@@ -297,7 +297,7 @@ final class PlayerVisualGuideView extends FrameLayout {
             new LinearLayout.LayoutParams(-1, -2));
         String[] lines = {
             "长按画面：2 倍速播放，松开恢复原速",
-            "左下角按钮：开启 / 关闭侧躺模式",
+            "左下角按钮：切换 自动横屏 / 锁定竖屏 / 锁定横屏",
             "右下角按钮：退出全屏或缩小到半屏",
             "横屏时：左侧上下滑调亮度，右侧上下滑调音量"
         };

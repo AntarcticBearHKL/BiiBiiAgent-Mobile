@@ -37,7 +37,7 @@ import java.util.function.Function;
 import org.json.JSONObject;
 
 /* JADX INFO: loaded from: classes3.dex */
-final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listener {
+final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.Listener {
     private final Context context;
     private final FrameLayout contentHost;
     private ImageView transitionLayer;
@@ -69,7 +69,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
     private final int[] sectionStarts = new int[8];
     private final int[] sectionEnds = new int[8];
     private View appearanceRow;
-    private SettingsToggle sideLyingToggle;
+    private TextView orientationValue;
     private final String[] themeLabels;
     private TextView themeValue;
     private final String[] themeValues;
@@ -112,7 +112,7 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         this.context = context;
         this.host = host;
         ProviderStore.init(context);
-        SideLyingMode.addListener(this);
+        PlaybackOrientation.addListener(this);
         setBackgroundColor(NativeTheme.background(context));
         this.scroll = new ScrollView(context);
         this.scroll.setFillViewport(true);
@@ -191,10 +191,10 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         }
     }
 
-    @Override // com.biibiagent.app.SideLyingMode.Listener
-    public void onSideLyingChanged(boolean enabled) {
-        if (this.sideLyingToggle != null) {
-            this.sideLyingToggle.setChecked(enabled);
+    @Override // com.biibiagent.app.PlaybackOrientation.Listener
+    public void onPlaybackOrientationChanged(int mode) {
+        if (this.orientationValue != null) {
+            this.orientationValue.setText(PlaybackOrientation.label(this.context, mode));
         }
     }
 
@@ -214,13 +214,13 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
                 this.f$0.showThemeDrawer();
             }
         });
-        this.sideLyingToggle = addToggle("侧躺模式", SideLyingMode.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
-        final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.biibiagent.app.SettingsHomeView$$ExternalSyntheticLambda3
-            @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener
-            public final void onCheckedChanged(SettingsToggle settingsToggle, boolean z) {
-                this.f$0.lambda$rebuild$0(settingsToggle, z);
+        this.orientationValue = addNavigation("播放方向", PlaybackOrientation.label(this.context), new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SettingsHomeView.this.showOrientationDrawer();
             }
         });
+        addNote("播放器左下角也可以循环切换：自动横屏 / 锁定竖屏 / 锁定横屏。侧躺时选「锁定竖屏」即可，不再依赖姿态感应。");
         addToggle("无摩擦模式", FrictionlessSettings.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
         final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.biibiagent.app.SettingsHomeView$$ExternalSyntheticLambda4
             @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener
@@ -671,11 +671,6 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
             this.sectionEnds[this.buildingSection] = this.list.getChildCount();
             this.buildingSection = -1;
         }
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$rebuild$0(SettingsToggle button, boolean checked) {
-        SideLyingMode.setEnabled(this.context, checked);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -1257,6 +1252,18 @@ final class SettingsHomeView extends FrameLayout implements SideLyingMode.Listen
         view.setMaxLines(1);
         view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
+    }
+
+    private void showOrientationDrawer() {
+        showDrawer(PlaybackOrientation.LABELS, PlaybackOrientation.mode(this.context), new Picker() {
+            @Override
+            public void onPick(int index) {
+                PlaybackOrientation.setMode(SettingsHomeView.this.context, index);
+                if (SettingsHomeView.this.orientationValue != null) {
+                    SettingsHomeView.this.orientationValue.setText(PlaybackOrientation.label(SettingsHomeView.this.context, index));
+                }
+            }
+        });
     }
 
     /* JADX INFO: Access modifiers changed from: private */

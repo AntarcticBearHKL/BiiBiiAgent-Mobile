@@ -22,7 +22,7 @@ final class FullscreenGuideGraphicView extends View {
         super(context);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        this.sideLyingIcon = tintDrawable(context.getDrawable(R.drawable.ic_side_lying_on));
+        this.sideLyingIcon = tintDrawable(context.getDrawable(R.drawable.ic_orientation_auto));
         this.collapseIcon = tintDrawable(context.getDrawable(R.drawable.ic_player_collapse));
     }
 

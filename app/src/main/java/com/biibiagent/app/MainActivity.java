@@ -56,7 +56,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /* JADX INFO: loaded from: classes3.dex */
-public final class MainActivity extends Activity implements FeedView.Host, MyView.Host, SettingsHomeView.Host, SideLyingMode.Listener {
+public final class MainActivity extends Activity implements FeedView.Host, MyView.Host, SettingsHomeView.Host, PlaybackOrientation.Listener {
     private BiliApi api;
     private OnBackInvokedCallback backGuard;
     private int lastBackSwipeEdge = -1;
@@ -119,35 +119,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private int currentTabIndex = 0;
     private int previousTabIndex = 0;
     private boolean returningTab = false;
-    private long playerOrientationReadyAt = 0;
-    private int lastOrientationDegrees = -1;
-    private int lastLandscapeRotation = 0;
     private boolean playerLandscapeSuppressed = false;
-    private final Runnable applyPlayerOrientationRunnable = new Runnable() {
-        final MainActivity f$0 = MainActivity.this; // from class: com.biibiagent.app.MainActivity$$ExternalSyntheticLambda3
-        @Override // java.lang.Runnable
-        public final void run() {
-            this.f$0.lambda$new$0();
-        }
-    };
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$new$0() {
-        final MainActivity f$0 = MainActivity.this;
-        this.playerOrientationReadyAt = SystemClock.uptimeMillis();
-        if (this.playerLandscapeSuppressed) {
-            return;
-        }
-        if (this.lastOrientationDegrees >= 0) {
-            applyPlayerOrientation(this.lastOrientationDegrees);
-        }
-    }
 
     @Override // android.app.Activity
     protected void onCreate(Bundle savedInstanceState) {
         setTheme(R.style.Theme_BiiBiiAgent);
         super.onCreate(savedInstanceState);
-        SideLyingMode.addListener(this);
+        PlaybackOrientation.addListener(this);
         setRequestedOrientation(1);
         getWindow().addFlags(128);
         NativeTheme.init(this);
@@ -1264,11 +1242,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             if (this.feed != null) {
                 this.feed.onPauseFeed(true);
             }
-            if (SideLyingMode.enabled(this)) {
-                beginPlayerOrientationTracking();
-                applySideLyingOrientation(this.lastOrientationDegrees);
-            } else {
-                setRequestedOrientation(10);
+            this.playerLandscapeSuppressed = false;
+            int startOrientation = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
+            if (getRequestedOrientation() != startOrientation) {
+                setRequestedOrientation(startOrientation);
             }
             if (item.epId <= 0) {
                 this.api.promotePlayQuality(item, NativeTheme.quality(this));
@@ -1318,8 +1295,6 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             if (openComments) {
                 view.openCommentsTab();
             }
-            beginPlayerOrientationTracking();
-            schedulePlayerOrientation(550L);
             refreshPageOrientation();
         }
     }
@@ -1442,34 +1417,29 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         refreshPageOrientation();
     }
 
-    @Override // com.biibiagent.app.SideLyingMode.Listener
-    public void onSideLyingChanged(boolean enabled) {
+    @Override // com.biibiagent.app.PlaybackOrientation.Listener
+    public void onPlaybackOrientationChanged(int mode) {
         this.playerLandscapeSuppressed = false;
-        if (this.overlay == null) {
-            if (enabled) {
-                beginPlayerOrientationTracking();
-            } else {
-                endPlayerOrientationTracking();
-            }
+        if (this.overlay == null || !isPlayerPageVisible()) {
+            refreshPageOrientation();
             return;
         }
-        cancelScheduledPlayerOrientation();
-        this.playerOrientationReadyAt = SystemClock.uptimeMillis();
-        if (enabled) {
-            if (this.lastOrientationDegrees >= 0) {
-                applyPlayerOrientation(this.lastOrientationDegrees);
-                return;
-            } else {
-                schedulePlayerOrientation(80L);
-                return;
-            }
-        }
-        setRequestedOrientation(10);
+        applyPlayerOrientationForMode();
+        beginPlayerOrientationTracking();
     }
 
+    /**
+     * After the user minimizes a landscape player back to half-screen, hold the
+     * portrait half-screen layout until the phone is physically upright again.
+     * This is a simple rotation hysteresis for AUTO mode, never a posture guess.
+     */
     void armPlayerLandscapeSuppression() {
+        if (PlaybackOrientation.mode(this) != PlaybackOrientation.AUTO) {
+            this.playerLandscapeSuppressed = false;
+            return;
+        }
         this.playerLandscapeSuppressed = true;
-        cancelScheduledPlayerOrientation();
+        beginPlayerOrientationTracking();
     }
 
     private boolean isLandscapeDegrees(int orientation) {
@@ -1591,12 +1561,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private void refreshPageOrientation() {
         if (!isPlayerPageVisible()) {
-            if (SideLyingMode.enabled(this)) {
-                cancelScheduledPlayerOrientation();
-                beginPlayerOrientationTracking();
-            } else {
-                endPlayerOrientationTracking();
-            }
+            endPlayerOrientationTracking();
             int target = isDouyinFeedRotatable()
                 ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
@@ -1614,59 +1579,39 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
         hidePortraitCover();
         beginPlayerOrientationTracking();
-        if (this.playerLandscapeSuppressed) {
-            cancelScheduledPlayerOrientation();
-            if (getRequestedOrientation() != 1) {
-                setRequestedOrientation(1);
-            }
-            return;
-        }
-        if (!SideLyingMode.enabled(this) && getRequestedOrientation() != 10) {
-            setRequestedOrientation(10);
-        }
-        schedulePlayerOrientation(120L);
+        applyPlayerOrientationForMode();
     }
 
     private void beginPlayerOrientationTracking() {
         if (this.playerOrientationListener == null) {
             this.playerOrientationListener = new OrientationEventListener(this, 2) {
-        final MainActivity f$0 = MainActivity.this; // from class: com.biibiagent.app.MainActivity.2
-                @Override // android.view.OrientationEventListener
+                @Override
                 public void onOrientationChanged(int orientation) {
                     if (orientation == -1) {
                         return;
                     }
-                    MainActivity.this.lastOrientationDegrees = orientation;
-                    boolean landscape = isLandscapeDegrees(orientation);
-                    if (orientation >= 45 && orientation < 135) {
-                        MainActivity.this.lastLandscapeRotation = 1;
-                    } else if (orientation >= 225 && orientation < 315) {
-                        MainActivity.this.lastLandscapeRotation = 2;
-                    }
-                    boolean sideLying = SideLyingMode.enabled(MainActivity.this);
-                    if (MainActivity.this.playerLandscapeSuppressed) {
-                        boolean wouldLandscape = sideLying ? !landscape : landscape;
-                        if (wouldLandscape) {
-                            return;
-                        }
-                        MainActivity.this.playerLandscapeSuppressed = false;
-                        if (MainActivity.this.overlay == null) {
-                            MainActivity.this.setRequestedOrientation(1);
-                        } else if (sideLying) {
-                            MainActivity.this.applyPlayerOrientation(orientation);
-                        } else {
-                            MainActivity.this.setRequestedOrientation(10);
-                        }
+                    if (!MainActivity.this.playerLandscapeSuppressed) {
                         return;
                     }
-                    if (MainActivity.this.overlay != null && sideLying && SystemClock.uptimeMillis() >= MainActivity.this.playerOrientationReadyAt) {
-                        MainActivity.this.applyPlayerOrientation(orientation);
+                    if (isLandscapeDegrees(orientation)) {
+                        return;
+                    }
+                    // Phone is upright again: release the half-screen hold and let
+                    // the user's explicit orientation mode take over.
+                    MainActivity.this.playerLandscapeSuppressed = false;
+                    if (MainActivity.this.overlay != null) {
+                        MainActivity.this.applyPlayerOrientationForMode();
+                        MainActivity.this.beginPlayerOrientationTracking();
                     }
                 }
             };
         }
-        if (this.playerOrientationListener.canDetectOrientation()) {
+        boolean need = this.overlay != null
+            && (PlaybackOrientation.mode(this) == PlaybackOrientation.AUTO || this.playerLandscapeSuppressed);
+        if (need && this.playerOrientationListener.canDetectOrientation()) {
             this.playerOrientationListener.enable();
+        } else {
+            this.playerOrientationListener.disable();
         }
     }
 
@@ -1674,59 +1619,26 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.playerOrientationListener != null) {
             this.playerOrientationListener.disable();
         }
-        cancelScheduledPlayerOrientation();
     }
 
-    private void cancelScheduledPlayerOrientation() {
-        if (this.root != null) {
-            this.root.removeCallbacks(this.applyPlayerOrientationRunnable);
-        }
-        this.playerOrientationReadyAt = 0L;
-    }
-
-    private void schedulePlayerOrientation(long delayMs) {
-        if (this.root == null) {
+    /**
+     * Single source of truth for player orientation: the explicit user mode.
+     * AUTO uses the system's gravity-based sensor rotation, PORTRAIT locks
+     * portrait (side-lying fix), LANDSCAPE locks landscape.
+     */
+    private void applyPlayerOrientationForMode() {
+        if (this.overlay == null) {
             return;
         }
-        this.root.removeCallbacks(this.applyPlayerOrientationRunnable);
-        this.playerOrientationReadyAt = SystemClock.uptimeMillis() + delayMs;
-        this.root.postDelayed(this.applyPlayerOrientationRunnable, delayMs);
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public void applyPlayerOrientation(int degrees) {
-        if (this.overlay == null || !SideLyingMode.enabled(this)) {
+        if (this.playerLandscapeSuppressed) {
+            if (getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            }
             return;
         }
-        applySideLyingOrientation(degrees);
-    }
-
-    private void applySideLyingOrientation(int degrees) {
-        int rotation;
-        if (degrees < 0) {
-            return;
-        }
-        boolean landscape = (degrees >= 45 && degrees < 135) || (degrees >= 225 && degrees < 315);
-        if (landscape) {
-            this.lastLandscapeRotation = degrees < 225 ? 1 : 2;
-            setPlayerRequestedOrientation(1);
-            return;
-        }
-        if (this.lastLandscapeRotation == 0) {
-            this.lastLandscapeRotation = 1;
-        }
-        boolean upsideDown = degrees >= 135 && degrees < 225;
-        if (this.lastLandscapeRotation == 1) {
-            rotation = upsideDown ? 2 : 1;
-        } else {
-            rotation = upsideDown ? 1 : 2;
-        }
-        setPlayerRequestedOrientation(rotation != 1 ? 8 : 0);
-    }
-
-    private void setPlayerRequestedOrientation(int orientation) {
-        if (getRequestedOrientation() != orientation) {
-            setRequestedOrientation(orientation);
+        int target = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
+        if (getRequestedOrientation() != target) {
+            setRequestedOrientation(target);
         }
     }
 
@@ -2780,7 +2692,6 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.pendingPortraitAction = null;
         hidePortraitCover();
         releaseBackgroundPrepared();
-        cancelScheduledPlayerOrientation();
         endPlayerOrientationTracking();
         try {
             configurePip(false);
@@ -2956,8 +2867,6 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.feedReady = false;
         this.playerOpening = false;
         this.playerLandscapeSuppressed = false;
-        this.lastOrientationDegrees = -1;
-        this.playerOrientationReadyAt = 0L;
         try {
             setRequestedOrientation(1);
         } catch (Throwable ignored) {

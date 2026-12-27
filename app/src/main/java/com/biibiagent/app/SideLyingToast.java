@@ -10,15 +10,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 
-/* JADX INFO: loaded from: classes3.dex */
 final class SideLyingToast {
-    private static final long HOLD_MS = 1450;
+    private static final long HOLD_MS = 1650;
     private static WeakReference<View> active = new WeakReference<>(null);
 
     private SideLyingToast() {
     }
 
-    static void show(Context context, FrameLayout frameLayout, boolean enabled) {
+    static void show(Context context, FrameLayout frameLayout, int mode) {
         if (frameLayout == null) {
             return;
         }
@@ -29,8 +28,8 @@ final class SideLyingToast {
         final LinearLayout card = new LinearLayout(context);
         card.setOrientation(1);
         card.setGravity(17);
-        card.setPadding(dp(context, 28.0f), dp(context, 18.0f), dp(context, 28.0f), dp(context, 18.0f));
-        card.setMinimumWidth(dp(context, 210.0f));
+        card.setPadding(dp(context, 26.0f), dp(context, 15.0f), dp(context, 26.0f), dp(context, 15.0f));
+        card.setMinimumWidth(dp(context, 236.0f));
         card.setMinimumHeight(dp(context, 64.0f));
         card.setAlpha(0.0f);
         card.setScaleX(0.9f);
@@ -41,13 +40,23 @@ final class SideLyingToast {
         GradientDrawable background = NativeTheme.rounded(NativeTheme.isDark(context) ? -1811939328 : 1476395007, dp(context, 18.0f));
         card.setBackground(background);
         TextView title = new TextView(context);
-        title.setText(enabled ? "侧躺模式" : "正常模式");
-        title.setTextColor(enabled ? NativeTheme.navBlue(context) : -1);
+        title.setText(PlaybackOrientation.label(context, mode));
+        title.setTextColor(NativeTheme.navBlue(context));
         title.setTextSize(2, 16.0f);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(17);
         title.setSingleLine(true);
         card.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        TextView subtitle = new TextView(context);
+        subtitle.setText(PlaybackOrientation.description(context, mode));
+        subtitle.setTextColor(NativeTheme.isDark(context) ? 0xFFD8DCE6 : 0xFF4B5563);
+        subtitle.setTextSize(2, 12.0f);
+        subtitle.setTypeface(NativeTheme.bodyTypeface());
+        subtitle.setGravity(17);
+        subtitle.setSingleLine(true);
+        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(-2, -2);
+        subtitleLp.topMargin = dp(context, 5.0f);
+        card.addView(subtitle, subtitleLp);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2);
         params.gravity = 17;
         frameLayout.addView(card, params);
