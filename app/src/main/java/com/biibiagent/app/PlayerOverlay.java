@@ -91,6 +91,20 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private static final int TAB_RELATED = 3;
     private static final int TAB_COUNT = 4;
     private static final String TAG = "BiiBiiAgentPlayer";
+
+    private static final class RotatePromptUi {
+        final LinearLayout box;
+        final LinearLayout row;
+        final TextView[] chars;
+        final boolean fullscreen;
+
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView[] chars, boolean fullscreen) {
+            this.box = box;
+            this.row = row;
+            this.chars = chars;
+            this.fullscreen = fullscreen;
+        }
+    }
     private final BiliApi api;
     private final List<Integer> availableQualities;
     private final LinearLayout bottomPanel;
@@ -273,9 +287,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private View tabPill;
     private GradientDrawable tabPillDrawable;
     private int tabPillIndex = -1;
-    private LinearLayout rotatePromptView;
-    private LinearLayout rotatePromptRow;
-    private final TextView[] rotatePromptChars = new TextView[4];
+    private final List<RotatePromptUi> rotatePrompts = new ArrayList<>();
+    private RotatePromptUi fullscreenRotatePrompt;
     private boolean rotatePromptVisible;
     private int rotatePromptRotation = 270;
     private boolean rotatePromptReversed;
@@ -821,10 +834,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         }
         this.tabDock.addView(dockRow, new FrameLayout.LayoutParams(-1, -1));
-        this.rotatePromptView = createRotatePrompt();
+        RotatePromptUi dockPrompt = createRotatePrompt(false);
         FrameLayout.LayoutParams rotatePromptParams = new FrameLayout.LayoutParams(-1, -1);
-        this.tabDock.addView(this.rotatePromptView, rotatePromptParams);
-        applyDockPromptState();
+        this.tabDock.addView(dockPrompt.box, rotatePromptParams);
+        applyRotatePromptState();
         this.tabDock.post(new Runnable() {
             @Override
             public void run() {
@@ -1204,6 +1217,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.landscapeStage = true;
         }
         ensureChatDrawer();
+        this.fullscreenRotatePrompt = createRotatePrompt(true);
+        FrameLayout.LayoutParams fullscreenPromptParams = new FrameLayout.LayoutParams(-2, -2);
+        fullscreenPromptParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        fullscreenPromptParams.bottomMargin = this.navInset + NativeTheme.dp(context, 4.0f);
+        addView(this.fullscreenRotatePrompt.box, fullscreenPromptParams);
+        applyRotatePromptState();
     }
 
     private void ensureChatDrawer() {
@@ -2206,6 +2225,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         Log.d(TAG, "layout w=" + width + " h=" + height + " land=" + landscape + " pf=" + this.portraitFullscreen + " f=" + this.portraitStageFraction);
         if (width > 0 && height > 0) {
             this.landscapeStage = landscape;
+            applyRotatePromptState();
         }
         FrameLayout.LayoutParams quickParams = (FrameLayout.LayoutParams) this.quickBar.getLayoutParams();
         int quickWidth = Math.max(1, Math.round(width * 0.9f));
@@ -3323,6 +3343,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.videoBackdrop.setFrameIntervalMs(full ? 120L : 160L);
         }
         scheduleBackdropCaptureResume(120L);
+        applyRotatePromptState();
         updateOrientationToggle();
         applyPlayButtonState(this.engine.isPlaying());
         syncTutorialForState();
@@ -3354,7 +3375,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             ((MainActivity) host).armPlayerLandscapeSuppression();
         }
         this.rotatePromptVisible = false;
-        applyDockPromptState();
+        applyRotatePromptState();
         this.portraitFullscreen = false;
         this.landscapeReturnDrag = false;
         updateFullscreenButton();
@@ -3958,7 +3979,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 if (!PlayerOverlay.this.destroyed && !PlayerOverlay.this.closing) {
                     if (mode != PlaybackOrientation.POPUP) {
                         PlayerOverlay.this.rotatePromptVisible = false;
-                        PlayerOverlay.this.applyDockPromptState();
+                        PlayerOverlay.this.applyRotatePromptState();
                     }
                     PlayerOverlay.this.updateOrientationToggle();
                 }
@@ -3992,7 +4013,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         return 0;
     }
 
-    private LinearLayout createRotatePrompt() {
+    private RotatePromptUi createRotatePrompt(final boolean fullscreen) {
         final Context context = getContext();
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -4018,7 +4039,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         String text = "横屏观看";
-        for (int i = 0; i < rotatePromptChars.length; i += 1) {
+        TextView[] chars = new TextView[text.length()];
+        for (int i = 0; i < chars.length; i += 1) {
             TextView ch = new TextView(context);
             ch.setText(String.valueOf(text.charAt(i)));
             ch.setTextSize(2, 16.5f);
@@ -4030,9 +4052,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             ch.setRotation(this.rotatePromptRotation);
             row.addView(ch, new LinearLayout.LayoutParams(
                 NativeTheme.dp(context, 21.0f), NativeTheme.dp(context, 24.0f)));
-            this.rotatePromptChars[i] = ch;
+            chars[i] = ch;
         }
-        this.rotatePromptRow = row;
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-2, -2);
         rowLp.topMargin = NativeTheme.dp(context, 1.0f);
         box.addView(row, rowLp);
@@ -4043,25 +4064,27 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        return box;
+        RotatePromptUi ui = new RotatePromptUi(box, row, chars, fullscreen);
+        this.rotatePrompts.add(ui);
+        return ui;
     }
 
     private void applyRotatePromptOrientation(int normalizedRotation, boolean reversed) {
         this.rotatePromptRotation = normalizedRotation;
         this.rotatePromptReversed = reversed;
-        for (TextView ch : this.rotatePromptChars) {
-            if (ch != null) ch.setRotation(normalizedRotation);
-        }
-        if (this.rotatePromptRow == null) return;
-        int gap = NativeTheme.dp(getContext(), 0.0f);
         int w = NativeTheme.dp(getContext(), 21.0f);
         int h = NativeTheme.dp(getContext(), 24.0f);
-        this.rotatePromptRow.removeAllViews();
-        for (int k = 0; k < this.rotatePromptChars.length; k += 1) {
-            int index = reversed ? (this.rotatePromptChars.length - 1 - k) : k;
-            TextView ch = this.rotatePromptChars[index];
-            if (ch == null) continue;
-            this.rotatePromptRow.addView(ch, new LinearLayout.LayoutParams(w, h));
+        for (RotatePromptUi prompt : this.rotatePrompts) {
+            for (TextView ch : prompt.chars) {
+                if (ch != null) ch.setRotation(normalizedRotation);
+            }
+            prompt.row.removeAllViews();
+            for (int k = 0; k < prompt.chars.length; k += 1) {
+                int index = reversed ? (prompt.chars.length - 1 - k) : k;
+                TextView ch = prompt.chars[index];
+                if (ch == null) continue;
+                prompt.row.addView(ch, new LinearLayout.LayoutParams(w, h));
+            }
         }
     }
 
@@ -4070,7 +4093,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing || this.landscapeStage) return;
         this.rotatePromptVisible = false;
         cancelRotatePromptAutoHide();
-        applyDockPromptState();
+        applyRotatePromptState();
         Activity host = activity();
         if (host instanceof MainActivity) {
             ((MainActivity) host).enterLandscapeFromRotatePrompt();
@@ -4155,44 +4178,50 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing || !this.rotatePromptVisible) return;
         this.rotatePromptVisible = false;
         cancelRotatePromptAutoHide();
-        final View prompt = this.rotatePromptView;
-        if (prompt == null) {
-            applyDockPromptState();
-            return;
+        boolean animated = false;
+        for (final RotatePromptUi prompt : this.rotatePrompts) {
+            if (prompt.box.getVisibility() != VISIBLE) continue;
+            animated = true;
+            prompt.box.animate().cancel();
+            prompt.box.animate().alpha(0.0f).setDuration(180L)
+                .setInterpolator(DrawerMotion.easeOut())
+                .withEndAction(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        prompt.box.setTranslationX(0.0f);
+                        prompt.box.setAlpha(1.0f);
+                        applyRotatePromptState();
+                    }
+                }).start();
         }
-        prompt.animate().cancel();
-        prompt.animate().alpha(0.0f).setDuration(180L)
-            .setInterpolator(DrawerMotion.easeOut())
-            .withEndAction(new Runnable() {
-                @Override // java.lang.Runnable
-                public void run() {
-                    prompt.setTranslationX(0.0f);
-                    prompt.setAlpha(1.0f);
-                    applyDockPromptState();
-                }
-            }).start();
+        if (!animated) {
+            applyRotatePromptState();
+        }
     }
 
     private void dismissRotatePrompt(int direction) {
         this.rotatePromptVisible = false;
         cancelRotatePromptAutoHide();
-        final View prompt = this.rotatePromptView;
-        if (prompt == null) {
-            applyDockPromptState();
-            return;
+        boolean animated = false;
+        for (final RotatePromptUi prompt : this.rotatePrompts) {
+            if (prompt.box.getVisibility() != VISIBLE) continue;
+            animated = true;
+            float out = direction * Math.max(NativeTheme.dp(getContext(), 120.0f), prompt.box.getWidth());
+            prompt.box.animate().cancel();
+            prompt.box.animate().translationX(out).alpha(0.0f).setDuration(170L)
+                .setInterpolator(DrawerMotion.easeOut())
+                .withEndAction(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        prompt.box.setTranslationX(0.0f);
+                        prompt.box.setAlpha(1.0f);
+                        applyRotatePromptState();
+                    }
+                }).start();
         }
-        float out = direction * Math.max(NativeTheme.dp(getContext(), 120.0f), prompt.getWidth());
-        prompt.animate().cancel();
-        prompt.animate().translationX(out).alpha(0.0f).setDuration(170L)
-            .setInterpolator(DrawerMotion.easeOut())
-            .withEndAction(new Runnable() {
-                @Override // java.lang.Runnable
-                public void run() {
-                    prompt.setTranslationX(0.0f);
-                    prompt.setAlpha(1.0f);
-                    applyDockPromptState();
-                }
-            }).start();
+        if (!animated) {
+            applyRotatePromptState();
+        }
     }
 
     /** Called by MainActivity when the phone physically rotates in POPUP mode. */
@@ -4208,26 +4237,41 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (normalized == this.rotatePromptRotation && reversed == this.rotatePromptReversed) {
             return;
         }
-        final int nextRotation = normalized;
-        final boolean nextReversed = reversed;
-        if (!this.rotatePromptVisible || this.rotatePromptRow == null) {
-            applyRotatePromptOrientation(nextRotation, nextReversed);
+        this.rotatePromptRotation = normalized;
+        this.rotatePromptReversed = reversed;
+        if (!this.rotatePromptVisible || this.rotatePrompts.isEmpty()) {
+            applyRotatePromptOrientation(normalized, reversed);
+            for (RotatePromptUi prompt : this.rotatePrompts) {
+                prompt.row.animate().cancel();
+                prompt.row.setAlpha(1.0f);
+            }
             return;
         }
         // In-place cross-fade when the phone switches to the opposite landscape side.
-        final LinearLayout row = this.rotatePromptRow;
-        row.animate().cancel();
-        row.animate().alpha(0.0f).setDuration(110L)
-            .setInterpolator(DrawerMotion.easeOut())
-            .withEndAction(new Runnable() {
-                @Override // java.lang.Runnable
-                public void run() {
-                    applyRotatePromptOrientation(nextRotation, nextReversed);
-                    row.setAlpha(0.0f);
-                    row.animate().alpha(1.0f).setDuration(170L)
-                        .setInterpolator(DrawerMotion.easeOut()).start();
-                }
-            }).start();
+        final int nextRotation = normalized;
+        final boolean nextReversed = reversed;
+        for (int i = 0; i < this.rotatePrompts.size(); i += 1) {
+            final LinearLayout row = this.rotatePrompts.get(i).row;
+            row.animate().cancel();
+            if (i == 0) {
+                row.animate().alpha(0.0f).setDuration(110L)
+                    .setInterpolator(DrawerMotion.easeOut())
+                    .withEndAction(new Runnable() {
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            applyRotatePromptOrientation(nextRotation, nextReversed);
+                            for (RotatePromptUi prompt : PlayerOverlay.this.rotatePrompts) {
+                                prompt.row.setAlpha(0.0f);
+                                prompt.row.animate().alpha(1.0f).setDuration(170L)
+                                    .setInterpolator(DrawerMotion.easeOut()).start();
+                            }
+                        }
+                    }).start();
+            } else {
+                row.animate().alpha(0.0f).setDuration(110L)
+                    .setInterpolator(DrawerMotion.easeOut()).start();
+            }
+        }
     }
 
     void setRotatePromptVisible(boolean visible, int orientationDegrees) {
@@ -4240,33 +4284,51 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.rotatePromptVisible = next;
         if (next) scheduleRotatePromptAutoHide();
         else cancelRotatePromptAutoHide();
-        applyDockPromptState();
-        if (next && this.rotatePromptView != null) {
-            this.rotatePromptView.setAlpha(0.0f);
-            this.rotatePromptView.animate().alpha(1.0f).setDuration(160L)
-                .setInterpolator(DrawerMotion.easeOut()).start();
+        applyRotatePromptState();
+        if (next) {
+            for (RotatePromptUi prompt : this.rotatePrompts) {
+                if (prompt.box.getVisibility() == VISIBLE) {
+                    prompt.box.setAlpha(0.0f);
+                    prompt.box.animate().alpha(1.0f).setDuration(160L)
+                        .setInterpolator(DrawerMotion.easeOut()).start();
+                }
+            }
         }
     }
 
-    private void applyDockPromptState() {
-        boolean show = this.rotatePromptVisible;
+    private void applyRotatePromptState() {
+        boolean show = this.rotatePromptVisible && !this.pipMode && !this.closing && !this.destroyed;
         if (!show) cancelRotatePromptAutoHide();
-        if (this.rotatePromptView != null) {
-            this.rotatePromptView.animate().cancel();
-            this.rotatePromptView.setTranslationX(0.0f);
-            this.rotatePromptView.setAlpha(1.0f);
-            this.rotatePromptView.setVisibility(show ? VISIBLE : GONE);
-        }
-        if (this.rotatePromptRow != null && !show) {
-            this.rotatePromptRow.animate().cancel();
-            this.rotatePromptRow.setAlpha(1.0f);
+        boolean showFullscreen = show && this.portraitFullscreen && !this.landscapeStage;
+        boolean showDock = show && !showFullscreen;
+        for (RotatePromptUi prompt : this.rotatePrompts) {
+            boolean visible = prompt.fullscreen ? showFullscreen : showDock;
+            prompt.box.animate().cancel();
+            prompt.box.setTranslationX(0.0f);
+            prompt.box.setAlpha(1.0f);
+            prompt.box.setVisibility(visible ? VISIBLE : GONE);
+            if (visible && prompt.fullscreen) {
+                prompt.box.bringToFront();
+                if (this.activeGuide != null || this.activeCoach != null) {
+                    bringActiveTutorialToFront();
+                }
+            }
+            if (!visible) {
+                prompt.row.animate().cancel();
+                prompt.row.setAlpha(1.0f);
+            }
         }
         if (this.tabDockRow != null) {
-            this.tabDockRow.setVisibility(show ? GONE : VISIBLE);
+            this.tabDockRow.setVisibility(showDock ? GONE : VISIBLE);
         }
         if (this.tabPill != null) {
-            this.tabPill.setVisibility(show ? GONE : VISIBLE);
+            this.tabPill.setVisibility(showDock ? GONE : VISIBLE);
         }
+    }
+
+    private boolean isFullscreenPromptShowing() {
+        return this.fullscreenRotatePrompt != null
+            && this.fullscreenRotatePrompt.box.getVisibility() == VISIBLE;
     }
 
     private ImageButton createFullscreenButton() {
@@ -5567,6 +5629,13 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 && x <= NativeTheme.dp(getContext(), 130.0f)) {
                 return false;
             }
+            if (isFullscreenPromptShowing()
+                && x >= this.fullscreenRotatePrompt.box.getLeft()
+                && x <= this.fullscreenRotatePrompt.box.getRight()
+                && y >= this.fullscreenRotatePrompt.box.getTop()
+                && y <= this.fullscreenRotatePrompt.box.getBottom()) {
+                return false;
+            }
             if (!this.landscapeStage && !this.portraitFullscreen && y > this.videoBottomPx
                 && PlaybackSettings.modeSwipe(getContext()) && inModeSwipeLane(x)) {
                 this.contentSwipePending = true;
@@ -5663,6 +5732,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.coverBackdrop.setVisibility(8);
             this.fullscreenButton.setVisibility(8);
             this.orientationToggle.setVisibility(8);
+            applyRotatePromptState();
             setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
             return;
         }
@@ -5677,6 +5747,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         updateCoverBackdrop(this.landscapeStage);
         this.danmaku.setVisibility(this.danmakuOn ? 0 : 8);
         updateFullscreenButton();
+        applyRotatePromptState();
         if (this.chatDrawer != null) {
             this.chatDrawer.setPipHidden(false);
         }
