@@ -220,7 +220,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                 SettingsHomeView.this.showOrientationDrawer();
             }
         });
-        addNote("播放器左下角也可以循环切换：自动横屏 / 锁定竖屏 / 锁定横屏。侧躺时选「锁定竖屏」即可，不再依赖姿态感应。");
+        addNote("播放器左下角也可以循环切换：自由模式 / 弹窗模式。弹窗模式下手机横过来保持竖屏，底部抽屉会出现「横屏观看」按钮，点击才横屏。");
         addToggle("无摩擦模式", FrictionlessSettings.enabled(this.context), new SettingsToggle.OnCheckedChangeListener() {
         final SettingsHomeView f$0 = SettingsHomeView.this; // from class: com.biibiagent.app.SettingsHomeView$$ExternalSyntheticLambda4
             @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener

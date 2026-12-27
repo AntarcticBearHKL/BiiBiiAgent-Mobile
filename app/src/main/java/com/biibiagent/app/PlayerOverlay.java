@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.Gravity;
@@ -270,6 +271,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private View tabPill;
     private GradientDrawable tabPillDrawable;
     private int tabPillIndex = -1;
+    private LinearLayout rotatePromptView;
+    private final TextView[] rotatePromptChars = new TextView[4];
+    private boolean rotatePromptVisible;
+    private int rotatePromptRotation = 90;
     private final TextView[] tabLabels;
     private long tabLockUntil;
     private ValueAnimator tabSwitchAnimator;
@@ -805,6 +810,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         }
         this.tabDock.addView(dockRow, new FrameLayout.LayoutParams(-1, -1));
+        this.rotatePromptView = createRotatePrompt();
+        FrameLayout.LayoutParams rotatePromptParams = new FrameLayout.LayoutParams(-1, -1);
+        this.tabDock.addView(this.rotatePromptView, rotatePromptParams);
+        applyDockPromptState();
         this.tabDock.post(new Runnable() {
             @Override
             public void run() {
@@ -3310,9 +3319,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         this.videoStage.setTranslationY(0.0f);
         resetPull();
-        PlaybackOrientation.setMode(getContext(), PlaybackOrientation.LANDSCAPE);
-        if (!(host instanceof MainActivity)) {
-            host.setRequestedOrientation(0);
+        if (host instanceof MainActivity) {
+            ((MainActivity) host).enterLandscapeFromRotatePrompt();
+        } else {
+            host.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
         hideSystemBars();
         performHapticFeedback(4);
@@ -3323,14 +3333,11 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (host == null) {
             return;
         }
-        // Half-screen is a portrait surface: leaving a locked-landscape player
-        // switches to locked portrait so it cannot immediately bounce back.
-        if (PlaybackOrientation.mode(getContext()) == PlaybackOrientation.LANDSCAPE) {
-            PlaybackOrientation.setMode(getContext(), PlaybackOrientation.PORTRAIT);
-        }
         if (host instanceof MainActivity) {
             ((MainActivity) host).armPlayerLandscapeSuppression();
         }
+        this.rotatePromptVisible = false;
+        applyDockPromptState();
         this.portraitFullscreen = false;
         this.landscapeReturnDrag = false;
         updateFullscreenButton();
@@ -3894,11 +3901,11 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         LinearLayout box = new LinearLayout(getContext());
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(NativeTheme.dp(getContext(), 10.0f), 0,
-            NativeTheme.dp(getContext(), 12.0f), 0);
+        box.setPadding(NativeTheme.dp(getContext(), 2.0f), 0,
+            NativeTheme.dp(getContext(), 4.0f), 0);
         box.setClickable(true);
         box.setFocusable(true);
-        box.setBackground(NativeTheme.rounded(0x99000000, NativeTheme.dp(getContext(), 20.0f)));
+        box.setBackground(null);
         box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
@@ -3916,6 +3923,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         label.setTextColor(0xFFFFFFFF);
         label.setSingleLine(true);
         label.setIncludeFontPadding(false);
+        label.setShadowLayer(NativeTheme.dp(getContext(), 3.0f), 0.0f,
+            NativeTheme.dp(getContext(), 1.0f), 0xB3000000);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-2, -2);
         labelLp.leftMargin = NativeTheme.dp(getContext(), 4.0f);
         box.addView(label, labelLp);
@@ -3930,6 +3939,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             @Override // java.lang.Runnable
             public void run() {
                 if (!PlayerOverlay.this.destroyed && !PlayerOverlay.this.closing) {
+                    if (mode != PlaybackOrientation.POPUP) {
+                        PlayerOverlay.this.rotatePromptVisible = false;
+                        PlayerOverlay.this.applyDockPromptState();
+                    }
                     PlayerOverlay.this.updateOrientationToggle();
                 }
             }
@@ -3952,6 +3965,183 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         boolean show = !this.pipMode && !this.closing && !this.destroyed
             && (this.landscapeStage ? this.controlsVisible : !this.controlsVisible);
         this.orientationToggle.setVisibility(show ? 0 : 8);
+    }
+
+    private LinearLayout createRotatePrompt() {
+        final Context context = getContext();
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(0, 0, 0, 0);
+        box.setBackground(null);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setContentDescription("横屏观看，左右滑动关闭");
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        String text = "横屏观看";
+        for (int i = 0; i < rotatePromptChars.length; i += 1) {
+            TextView ch = new TextView(context);
+            ch.setText(String.valueOf(text.charAt(i)));
+            ch.setTextSize(2, 16.5f);
+            ch.setTypeface(NativeTheme.titleTypeface());
+            ch.setTextColor(0xFFFB7299);
+            ch.setSingleLine(true);
+            ch.setIncludeFontPadding(false);
+            ch.setGravity(Gravity.CENTER);
+            ch.setRotation(this.rotatePromptRotation);
+            row.addView(ch, new LinearLayout.LayoutParams(
+                NativeTheme.dp(context, 21.0f), NativeTheme.dp(context, 24.0f)));
+            this.rotatePromptChars[i] = ch;
+        }
+        box.addView(row, new LinearLayout.LayoutParams(-2, -2));
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                onRotatePromptClicked(view);
+            }
+        });
+        setupRotatePromptSwipe(box);
+        return box;
+    }
+
+    private void onRotatePromptClicked(View view) {
+        Haptics.tap(view);
+        if (this.destroyed || this.closing || this.landscapeStage) return;
+        this.rotatePromptVisible = false;
+        applyDockPromptState();
+        Activity host = activity();
+        if (host instanceof MainActivity) {
+            ((MainActivity) host).enterLandscapeFromRotatePrompt();
+        } else if (host != null) {
+            host.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+    }
+
+    private void setupRotatePromptSwipe(final View prompt) {
+        final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        final float dismissDistance = NativeTheme.dp(getContext(), 34.0f);
+        prompt.setOnTouchListener(new View.OnTouchListener() {
+            float downX;
+            float downY;
+            boolean swiping;
+
+            @Override // android.view.View.OnTouchListener
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        swiping = false;
+                        v.animate().cancel();
+                        v.setTranslationX(0.0f);
+                        v.setAlpha(1.0f);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = event.getRawX() - downX;
+                        float dy = event.getRawY() - downY;
+                        if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.1f) {
+                            swiping = true;
+                            if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if (swiping) {
+                            v.setTranslationX(dx);
+                            float max = Math.max(1.0f, v.getWidth() * 0.9f);
+                            v.setAlpha(Math.max(0.2f, 1.0f - Math.abs(dx) / max));
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        float dx = event.getRawX() - downX;
+                        if (swiping) {
+                            if (Math.abs(dx) > dismissDistance) {
+                                dismissRotatePrompt(dx >= 0.0f ? 1 : -1);
+                            } else {
+                                v.animate().translationX(0.0f).alpha(1.0f).setDuration(160L)
+                                    .setInterpolator(DrawerMotion.easeOut()).start();
+                            }
+                        } else {
+                            v.performClick();
+                        }
+                        swiping = false;
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        if (swiping) {
+                            v.animate().translationX(0.0f).alpha(1.0f).setDuration(160L)
+                                .setInterpolator(DrawerMotion.easeOut()).start();
+                        }
+                        swiping = false;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private void dismissRotatePrompt(int direction) {
+        this.rotatePromptVisible = false;
+        final View prompt = this.rotatePromptView;
+        if (prompt == null) {
+            applyDockPromptState();
+            return;
+        }
+        float out = direction * Math.max(NativeTheme.dp(getContext(), 120.0f), prompt.getWidth());
+        prompt.animate().cancel();
+        prompt.animate().translationX(out).alpha(0.0f).setDuration(170L)
+            .setInterpolator(DrawerMotion.easeOut())
+            .withEndAction(new Runnable() {
+                @Override // java.lang.Runnable
+                public void run() {
+                    prompt.setTranslationX(0.0f);
+                    prompt.setAlpha(1.0f);
+                    applyDockPromptState();
+                }
+            }).start();
+    }
+
+    /** Called by MainActivity when the phone physically rotates in POPUP mode. */
+    void setRotatePromptVisible(boolean visible) {
+        setRotatePromptVisible(visible, this.rotatePromptRotation);
+    }
+
+    void setRotatePromptVisible(boolean visible, int orientationDegrees) {
+        if (this.destroyed || this.closing) return;
+        int normalized = orientationDegrees >= 225 ? 270
+            : (orientationDegrees >= 45 && orientationDegrees < 135 ? 90 : this.rotatePromptRotation);
+        boolean next = visible && PlaybackOrientation.mode(getContext()) == PlaybackOrientation.POPUP;
+        if (next) {
+            this.rotatePromptRotation = normalized;
+            for (TextView ch : this.rotatePromptChars) {
+                if (ch != null) ch.setRotation(normalized);
+            }
+        }
+        if (this.rotatePromptVisible == next) return;
+        this.rotatePromptVisible = next;
+        applyDockPromptState();
+        if (next && this.rotatePromptView != null) {
+            this.rotatePromptView.setAlpha(0.0f);
+            this.rotatePromptView.animate().alpha(1.0f).setDuration(160L)
+                .setInterpolator(DrawerMotion.easeOut()).start();
+        }
+    }
+
+    private void applyDockPromptState() {
+        boolean show = this.rotatePromptVisible;
+        if (this.rotatePromptView != null) {
+            this.rotatePromptView.animate().cancel();
+            this.rotatePromptView.setTranslationX(0.0f);
+            this.rotatePromptView.setAlpha(1.0f);
+            this.rotatePromptView.setVisibility(show ? VISIBLE : GONE);
+        }
+        if (this.tabDockRow != null) {
+            this.tabDockRow.setVisibility(show ? GONE : VISIBLE);
+        }
+        if (this.tabPill != null) {
+            this.tabPill.setVisibility(show ? GONE : VISIBLE);
+        }
     }
 
     private ImageButton createFullscreenButton() {

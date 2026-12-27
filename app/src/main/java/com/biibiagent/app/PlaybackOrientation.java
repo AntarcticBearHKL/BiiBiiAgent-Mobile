@@ -9,30 +9,24 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Explicit playback orientation policy.
+ * Explicit playback orientation policy with two user-selected modes.
  *
- * Posture (normal / lying on back / lying on side) cannot be inferred reliably
- * from motion sensors, so the player never guesses it. Instead the user picks
- * one of three modes and the player only applies that mode:
+ *   FREE   自由模式：跟随手机方向，横过来直接进入横屏全屏。
+ *   POPUP  弹窗模式：手机横过来时保持竖屏，底部抽屉的三个切换变成
+ *          「横屏观看」按钮；点击才进入横屏全屏，左右滑动按钮可关闭。
  *
- *   AUTO      跟随手机物理方向：竖持竖屏，横过来自动进入横屏全屏（FULL_SENSOR）
- *   PORTRAIT  锁定竖屏：永远保持竖屏，侧躺时也不会自动横屏
- *   LANDSCAPE 锁定横屏：永远保持横屏（左右横屏跟随重力方向，不锁死单侧）
- *
- * The mode is stored globally and used only while the player page is visible;
- * normal app pages stay portrait.
+ * No posture inference is done. Physical landscape detection is only used in
+ * POPUP mode to reveal that drawer button.
  */
 final class PlaybackOrientation {
-    static final int AUTO = 0;
-    static final int PORTRAIT = 1;
-    static final int LANDSCAPE = 2;
+    static final int FREE = 0;
+    static final int POPUP = 1;
 
-    static final String[] LABELS = {"自动横屏", "锁定竖屏", "锁定横屏"};
-    static final String[] SHORT_LABELS = {"自动", "竖屏", "横屏"};
+    static final String[] LABELS = {"自由模式", "弹窗模式"};
+    static final String[] SHORT_LABELS = {"自由", "弹窗"};
     static final String[] DESCRIPTIONS = {
-        "跟随手机方向，横过来自动进入横屏",
-        "始终竖屏，侧躺时不再自动横屏",
-        "始终横屏，适合固定横屏观看"
+        "跟随手机方向，横过来直接进入横屏全屏",
+        "手机横过来保持竖屏，在底部抽屉点击「横屏观看」才横屏"
     };
 
     private static final String KEY = "playback_orientation_mode";
@@ -47,15 +41,15 @@ final class PlaybackOrientation {
     }
 
     static int clamp(int mode) {
-        return mode < AUTO || mode > LANDSCAPE ? AUTO : mode;
+        // Old builds stored 0=auto, 1=portrait, 2=landscape. Mapping 1 to
+        // POPUP and 0/2 to FREE migrates without an extra preferences step.
+        return mode == POPUP ? POPUP : FREE;
     }
 
     static int mode(Context context) {
         SharedPreferences prefs = NativeTheme.prefs(context);
-        if (prefs.contains(KEY)) return clamp(prefs.getInt(KEY, AUTO));
-        // Old boolean side-lying mode meant "keep portrait when the phone is
-        // sideways"; migrate it to explicit portrait lock instead of guessing.
-        return prefs.getBoolean(LEGACY_SIDE_LYING_KEY, false) ? PORTRAIT : AUTO;
+        if (prefs.contains(KEY)) return clamp(prefs.getInt(KEY, FREE));
+        return prefs.getBoolean(LEGACY_SIDE_LYING_KEY, false) ? POPUP : FREE;
     }
 
     static void setMode(Context context, int value) {
@@ -78,8 +72,7 @@ final class PlaybackOrientation {
     }
 
     static int next(int mode) {
-        int value = clamp(mode) + 1;
-        return value > LANDSCAPE ? AUTO : value;
+        return mode == FREE ? POPUP : FREE;
     }
 
     static int cycle(Context context) {
@@ -88,16 +81,11 @@ final class PlaybackOrientation {
         return nextMode;
     }
 
-    /** Requested Activity orientation for the player under one explicit mode. */
+    /** Requested Activity orientation when no prompt-landscape override is active. */
     static int requestedOrientation(int mode) {
-        switch (clamp(mode)) {
-            case PORTRAIT:
-                return ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
-            case LANDSCAPE:
-                return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-            default:
-                return ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
-        }
+        return mode == POPUP
+            ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            : ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
     }
 
     static String label(Context context, int mode) {
@@ -125,14 +113,7 @@ final class PlaybackOrientation {
     }
 
     static int iconRes(int mode) {
-        switch (clamp(mode)) {
-            case PORTRAIT:
-                return R.drawable.ic_orientation_portrait;
-            case LANDSCAPE:
-                return R.drawable.ic_orientation_landscape;
-            default:
-                return R.drawable.ic_orientation_auto;
-        }
+        return mode == POPUP ? R.drawable.ic_orientation_popup : R.drawable.ic_orientation_auto;
     }
 
     static void addListener(Listener listener) {

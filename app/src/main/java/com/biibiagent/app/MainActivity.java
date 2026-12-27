@@ -120,6 +120,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private int previousTabIndex = 0;
     private boolean returningTab = false;
     private boolean playerLandscapeSuppressed = false;
+    private boolean playerPromptLandscape = false;
+    private boolean playerPhysicalLandscape = false;
 
     @Override // android.app.Activity
     protected void onCreate(Bundle savedInstanceState) {
@@ -1244,6 +1246,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 this.feed.onPauseFeed(true);
             }
             this.playerLandscapeSuppressed = false;
+            this.playerPromptLandscape = false;
+            this.playerPhysicalLandscape = false;
             int startOrientation = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
             if (getRequestedOrientation() != startOrientation) {
                 setRequestedOrientation(startOrientation);
@@ -1338,6 +1342,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.profileView != null) restoringProfile = true;
         this.overlay = null;
         this.playerLandscapeSuppressed = false;
+        this.playerPromptLandscape = false;
+        this.playerPhysicalLandscape = false;
         this.playerOpening = false;
         configurePip(false);
         ImmersiveFeedView.Handoff handback = null;
@@ -1421,6 +1427,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     @Override // com.biibiagent.app.PlaybackOrientation.Listener
     public void onPlaybackOrientationChanged(int mode) {
         this.playerLandscapeSuppressed = false;
+        this.playerPromptLandscape = false;
+        this.playerPhysicalLandscape = false;
+        if (this.overlay != null) {
+            this.overlay.setRotatePromptVisible(false);
+        }
         if (this.overlay == null || !isPlayerPageVisible()) {
             refreshPageOrientation();
             return;
@@ -1430,17 +1441,35 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     /**
-     * After the user minimizes a landscape player back to half-screen, hold the
-     * portrait half-screen layout until the phone is physically upright again.
-     * This is a simple rotation hysteresis for AUTO mode, never a posture guess.
+     * After the user minimizes a FREE-mode landscape player back to half-screen,
+     * hold the portrait half-screen layout until the phone is physically upright
+     * again. In POPUP mode the prompt is simply hidden until the next rotation.
      */
     void armPlayerLandscapeSuppression() {
-        if (PlaybackOrientation.mode(this) != PlaybackOrientation.AUTO) {
+        this.playerPromptLandscape = false;
+        if (this.overlay != null) {
+            this.overlay.setRotatePromptVisible(false);
+        }
+        if (PlaybackOrientation.mode(this) != PlaybackOrientation.FREE) {
             this.playerLandscapeSuppressed = false;
+            beginPlayerOrientationTracking();
             return;
         }
         this.playerLandscapeSuppressed = true;
         beginPlayerOrientationTracking();
+    }
+
+    /** Called from the POPUP-mode drawer prompt: enter landscape without changing mode. */
+    void enterLandscapeFromRotatePrompt() {
+        if (PlaybackOrientation.mode(this) != PlaybackOrientation.POPUP) {
+            return;
+        }
+        this.playerLandscapeSuppressed = false;
+        this.playerPromptLandscape = true;
+        int target = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        if (getRequestedOrientation() != target) {
+            setRequestedOrientation(target);
+        }
     }
 
     private boolean isLandscapeDegrees(int orientation) {
@@ -1591,14 +1620,30 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     if (orientation == -1) {
                         return;
                     }
+                    boolean popupMode = PlaybackOrientation.mode(MainActivity.this) == PlaybackOrientation.POPUP;
+                    if (popupMode && !MainActivity.this.playerPromptLandscape) {
+                        boolean landscape = isLandscapeDegrees(orientation);
+                        if (landscape && !isLandscapeConfiguration()) {
+                            int rotation = orientation >= 225 ? 270 : 90;
+                            MainActivity.this.playerPhysicalLandscape = true;
+                            if (MainActivity.this.overlay != null) {
+                                MainActivity.this.overlay.setRotatePromptVisible(true, rotation);
+                            }
+                        } else if (!landscape && MainActivity.this.playerPhysicalLandscape) {
+                            MainActivity.this.playerPhysicalLandscape = false;
+                            if (MainActivity.this.overlay != null) {
+                                MainActivity.this.overlay.setRotatePromptVisible(false);
+                            }
+                        }
+                        return;
+                    }
                     if (!MainActivity.this.playerLandscapeSuppressed) {
                         return;
                     }
                     if (isLandscapeDegrees(orientation)) {
                         return;
                     }
-                    // Phone is upright again: release the half-screen hold and let
-                    // the user's explicit orientation mode take over.
+                    // Phone is upright again: release the FREE-mode half-screen hold.
                     MainActivity.this.playerLandscapeSuppressed = false;
                     if (MainActivity.this.overlay != null) {
                         MainActivity.this.applyPlayerOrientationForMode();
@@ -1608,7 +1653,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             };
         }
         boolean need = this.overlay != null
-            && (PlaybackOrientation.mode(this) == PlaybackOrientation.AUTO || this.playerLandscapeSuppressed);
+            && (PlaybackOrientation.mode(this) == PlaybackOrientation.POPUP || this.playerLandscapeSuppressed);
         if (need && this.playerOrientationListener.canDetectOrientation()) {
             this.playerOrientationListener.enable();
         } else {
@@ -1623,9 +1668,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     /**
-     * Single source of truth for player orientation: the explicit user mode.
-     * AUTO uses the system's gravity-based sensor rotation, PORTRAIT locks
-     * portrait (side-lying fix), LANDSCAPE locks landscape.
+     * Single source of truth for player orientation: FREE follows system sensor
+     * rotation; POPUP stays portrait until the drawer prompt is clicked.
      */
     private void applyPlayerOrientationForMode() {
         if (this.overlay == null) {
@@ -1637,7 +1681,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             }
             return;
         }
-        int target = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
+        int target = this.playerPromptLandscape
+            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            : PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
         if (getRequestedOrientation() != target) {
             setRequestedOrientation(target);
         }
@@ -2868,6 +2914,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.feedReady = false;
         this.playerOpening = false;
         this.playerLandscapeSuppressed = false;
+        this.playerPromptLandscape = false;
+        this.playerPhysicalLandscape = false;
         try {
             setRequestedOrientation(1);
         } catch (Throwable ignored) {
