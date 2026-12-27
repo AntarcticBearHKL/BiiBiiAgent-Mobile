@@ -226,9 +226,14 @@ final class CommentText {
 
         @Override // android.text.style.ReplacementSpan
         public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
-            // Do not report the image height through fm: reporting it as the
-            // run's ascent made emoji lines grow taller than the surrounding
-            // text. The draw pass below fits the emote inside the line instead.
+            // Do not grow the line to the image height: the draw pass below fits
+            // the emote inside the line. But an emote-only comment has no text
+            // glyph to establish font metrics, so seed the empty metrics from the
+            // paint or the line collapses to zero height and never draws.
+            if (fm != null && fm.ascent == 0 && fm.descent == 0
+                    && fm.top == 0 && fm.bottom == 0 && fm.leading == 0) {
+                paint.getFontMetricsInt(fm);
+            }
             return this.size;
         }
 
