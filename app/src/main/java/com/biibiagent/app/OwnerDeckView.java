@@ -911,8 +911,11 @@ final class OwnerDeckView extends FrameLayout implements FollowStore.Listener {
             setClipChildren(false);
             setClickable(true);
             setCameraDistance(getResources().getDisplayMetrics().density * 900.0f);
-            setBackground(NativeTheme.ownerGlassBase(context, 0L, NativeTheme.dp(context, 18.0f)));
+            setBackground(NativeTheme.ownerGlassCard(context, 0L, NativeTheme.dp(context, 18.0f)));
             setClipToOutline(true);
+            // Very faint downward shadow; base elevation also keeps stacked
+            // collaboration cards casting a shadow above their negative Z offset.
+            setElevation(NativeTheme.dp(context, 3.0f));
             this.ambient = new OwnerGlassBackdropView(context);
             addView(this.ambient, new FrameLayout.LayoutParams(-1, -1));
             FrostedBackdropView blur = new FrostedBackdropView(context);

@@ -556,6 +556,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private boolean shouldKeepDrawerHidden() {
+        if (this.profileView != null) return true;
         if (this.overlay != null) return false;
         if (hasFullscreenPage()) return true;
         if (this.searchVisible) return true;

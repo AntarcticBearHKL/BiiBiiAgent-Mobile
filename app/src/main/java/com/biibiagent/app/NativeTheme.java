@@ -459,6 +459,15 @@ final class NativeTheme {
         return drawable;
     }
 
+    /** Fully rounded owner-colored glass card used by the video detail UP deck. */
+    static GradientDrawable ownerGlassCard(Context context, long followers, float radiusPx) {
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR, ownerGradientColors(context, followers));
+        float radius = Math.max(0.0f, radiusPx);
+        drawable.setCornerRadii(new float[]{radius, radius, radius, radius, radius, radius, radius, radius});
+        drawable.setStroke(Math.max(1, dp(context, 0.8f)), isDark(context) ? 0x2EFFFFFF : 0x66FFFFFF);
+        return drawable;
+    }
+
     /** Translucent owner-tier gradient layered over the frosted feed blur. */
     static GradientDrawable ownerGlassTint(Context context, long followers) {
         int[] base = ownerGradientColors(context, followers);

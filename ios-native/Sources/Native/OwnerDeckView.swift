@@ -448,6 +448,10 @@ private final class OwnerCardView: UIView {
     layer.cornerRadius = NativeTheme.cornerRadius
     layer.cornerCurve = .continuous
     clipsToBounds = false
+    layer.shadowColor = UIColor.black.cgColor
+    layer.shadowOpacity = 0.06
+    layer.shadowRadius = 5
+    layer.shadowOffset = CGSize(width: 0, height: 3)
 
     hero.translatesAutoresizingMaskIntoConstraints = false
     hero.showsBorder = false
@@ -524,6 +528,12 @@ private final class OwnerCardView: UIView {
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    layer.shadowPath = UIBezierPath(roundedRect: bounds,
+                                    cornerRadius: NativeTheme.cornerRadius).cgPath
   }
 
   func update(_ owner: VideoOwner) {

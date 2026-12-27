@@ -242,7 +242,8 @@ final class VideoListView extends FrameLayout {
             this.spaceSign.setTextColor(NativeTheme.secondary(context));
             this.spaceSign.setTextSize(2, 11.0f);
             this.spaceSign.setTypeface(NativeTheme.bodyTypeface());
-            this.spaceSign.setMaxLines(2);
+            this.spaceSign.setSingleLine(true);
+            this.spaceSign.setMaxLines(1);
             this.spaceSign.setEllipsize(TextUtils.TruncateAt.END);
             this.spaceSign.setLineSpacing(NativeTheme.dp(context, 1.0f), 1.05f);
             LinearLayout.LayoutParams signParams = new LinearLayout.LayoutParams(-1, -2);
