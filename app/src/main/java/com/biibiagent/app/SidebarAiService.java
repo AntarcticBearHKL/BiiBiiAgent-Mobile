@@ -615,7 +615,13 @@ final class SidebarAiService {
     private static JSONObject cloneJson(JSONObject obj) {
         if (obj == null) return null;
         try {
-            return new JSONObject(obj.toString());
+            JSONObject out = new JSONObject();
+            Iterator<String> it = obj.keys();
+            while (it.hasNext()) {
+                String key = it.next();
+                out.put(key, cloneValue(obj.opt(key)));
+            }
+            return out;
         } catch (Throwable ignored) {
             return new JSONObject();
         }
@@ -624,7 +630,11 @@ final class SidebarAiService {
     private static JSONArray cloneArray(JSONArray arr) {
         if (arr == null) return new JSONArray();
         try {
-            return new JSONArray(arr.toString());
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < arr.length(); i += 1) {
+                out.put(cloneValue(arr.opt(i)));
+            }
+            return out;
         } catch (Throwable ignored) {
             return new JSONArray();
         }
@@ -1822,7 +1832,7 @@ final class SidebarAiService {
         if (bvid == null || bvid.trim().isEmpty() || bundle == null) return;
         String key = bvid.trim();
         synchronized (lock) {
-            if (bundles.size() >= 64) bundles.clear();
+            if (bundles.size() >= 16) bundles.clear();
             bundles.put(key, bundle);
             mergedSnapshots.remove(key);
         }
@@ -1862,11 +1872,8 @@ final class SidebarAiService {
     }
 
     private static Object cloneValue(Object value) {
-        try {
-            if (value instanceof JSONObject) return new JSONObject(value.toString());
-            if (value instanceof JSONArray) return new JSONArray(value.toString());
-        } catch (Throwable ignored) {
-        }
+        if (value instanceof JSONObject) return cloneJson((JSONObject) value);
+        if (value instanceof JSONArray) return cloneArray((JSONArray) value);
         return value;
     }
 
@@ -2041,7 +2048,10 @@ final class SidebarAiService {
             }
             if (!bundles.containsKey(key)) bundles.put(key, legacy);
         }
-        if (draft != null && !initialBundles.containsKey(key)) initialBundles.put(key, cloneJson(draft));
+        if (draft != null && !initialBundles.containsKey(key)) {
+            if (initialBundles.size() >= 16) initialBundles.clear();
+            initialBundles.put(key, cloneJson(draft));
+        }
     }
 
     private JSONObject loadPersistedBundle(String bvid) {
@@ -2128,7 +2138,7 @@ final class SidebarAiService {
         JSONObject persisted = loadPersistedBundle(key);
         if (persisted != null) {
             synchronized (lock) {
-                if (mergedSnapshots.size() >= 64) mergedSnapshots.clear();
+                if (mergedSnapshots.size() >= 16) mergedSnapshots.clear();
                 mergedSnapshots.put(key, cloneJson(persisted));
                 publishedRevisions.put(key, Math.max(publishedRevisions.containsKey(key) ? publishedRevisions.get(key) : 0L,
                     persisted.optLong("revision", 1L)));
@@ -2139,7 +2149,7 @@ final class SidebarAiService {
         JSONObject fromHistory = bundleFromHistory(key);
         if (fromHistory != null) {
             synchronized (lock) {
-                if (mergedSnapshots.size() >= 64) mergedSnapshots.clear();
+                if (mergedSnapshots.size() >= 16) mergedSnapshots.clear();
                 mergedSnapshots.put(key, cloneJson(fromHistory));
                 publishedRevisions.put(key, Math.max(publishedRevisions.containsKey(key) ? publishedRevisions.get(key) : 0L,
                     fromHistory.optLong("revision", 1L)));
@@ -2781,7 +2791,7 @@ final class SidebarAiService {
         run.toolState = encodeToolState(toolState);
         run.savedAtMs = System.currentTimeMillis();
         synchronized (lock) {
-            if (pausedRuns.size() >= 64) pausedRuns.clear();
+            if (pausedRuns.size() >= 16) pausedRuns.clear();
             pausedRuns.put(key, run);
         }
         persistPausedRun(run);
@@ -6363,6 +6373,7 @@ final class SidebarAiService {
             store.saveFromSidebar(draft);
         }
         synchronized (lock) {
+            if (initialBundles.size() >= 16) initialBundles.clear();
             initialBundles.put(bvid, draftBundle);
         }
         return bundle;
