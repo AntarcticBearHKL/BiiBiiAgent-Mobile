@@ -2072,6 +2072,51 @@ final class SidebarAiService {
         }
     }
 
+    /**
+     * Lightweight copy of just this video's clips/highlights for the player's
+     * ad-skip loop. Avoids cloning the whole bundle JSON on every streaming
+     * process update (which would churn allocations on the main thread).
+     */
+    JSONArray clipsForPlayer(String bvid) {
+        if (bvid == null) return null;
+        String key = bvid.trim();
+        if (key.isEmpty()) return null;
+        synchronized (lock) {
+            JSONObject bundle = mergedSnapshots.get(key);
+            if (bundle == null) bundle = bundles.get(key);
+            if (bundle != null) return cloneClipsFromBundle(bundle);
+        }
+        JSONObject persisted = null;
+        try {
+            persisted = cachedBundle(key);
+        } catch (Throwable ignored) {
+            persisted = null;
+        }
+        if (persisted == null) return null;
+        synchronized (lock) {
+            JSONObject live = mergedSnapshots.get(key);
+            if (live != null) return cloneClipsFromBundle(live);
+        }
+        return cloneClipsFromBundle(persisted);
+    }
+
+    private static JSONArray cloneClipsFromBundle(JSONObject bundle) {
+        if (bundle == null) return null;
+        JSONArray clips = bundle.optJSONArray("clips");
+        if (clips == null) clips = bundle.optJSONArray("highlights");
+        if (clips == null) return null;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < clips.length(); i += 1) {
+            JSONObject clip = clips.optJSONObject(i);
+            if (clip == null) continue;
+            try {
+                out.put(new JSONObject(clip.toString()));
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
+    }
+
     JSONObject cachedBundle(String bvid) {
         if (bvid == null) return null;
         String key = bvid.trim();
@@ -7215,6 +7260,7 @@ final class SidebarAiService {
     JSONObject analyze(String bvid, boolean force) throws Exception {
         final String id = bvid == null ? "" : bvid.trim();
         if (id.isEmpty()) throw new Exception("缺少视频 bvid");
+        Diagnostics.log("AI", "analyze bvid=" + id + " force=" + force);
         ProviderStore.Config config = requireConfig();
         if (!force) {
             JSONObject resumed = tryResumeOrFocusCached(id, config);

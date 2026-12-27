@@ -66,8 +66,8 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     private boolean sectionAnimating;
     private int section = -1;
     private int buildingSection = -1;
-    private final int[] sectionStarts = new int[8];
-    private final int[] sectionEnds = new int[8];
+    private final int[] sectionStarts = new int[9];
+    private final int[] sectionEnds = new int[9];
     private View appearanceRow;
     private TextView orientationValue;
     private final String[] themeLabels;
@@ -470,6 +470,18 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                 UpdateManager.setAutoUpdate(SettingsHomeView.this.context, checked);
             }
         });
+        addSection("诊断");
+        addNavigation("导出诊断日志", Diagnostics.summary(this.context), new Runnable() {
+            @Override
+            public void run() {
+                if (SettingsHomeView.this.context instanceof android.app.Activity) {
+                    Diagnostics.exportAndShare((android.app.Activity) SettingsHomeView.this.context);
+                } else {
+                    Toast.makeText(SettingsHomeView.this.context, "请在应用内打开设置后导出", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        addNote("自动记录崩溃、卡顿及最近关键事件，仅保存在本机；遇到闪退或异常卡顿时点上方导出并发送日志。");
         closeSection();
         for (int i = rootStart; i < rootEnd; i++) {
             this.list.getChildAt(i).setVisibility(this.section < 0 ? 0 : 8);
@@ -519,6 +531,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         });
         addCategory("账号", 6);
         addCategory("更新", 7);
+        addCategory("诊断", 8);
     }
 
     void refreshProviderSummary() {
@@ -662,6 +675,9 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         }
         if ("更新".equals(title)) {
             return 7;
+        }
+        if ("诊断".equals(title)) {
+            return 8;
         }
         return -1;
     }

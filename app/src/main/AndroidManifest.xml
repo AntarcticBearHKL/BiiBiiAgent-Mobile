@@ -12,6 +12,7 @@
         android:required="false" />
 
     <application
+        android:name=".BiiApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"

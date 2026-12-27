@@ -212,9 +212,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private long adSegmentsCheckedAtMs = 0L;
     private final List<long[]> adSegments = new ArrayList<>();
     private SidebarAiService.Listener adBundleListener;
+    private final java.util.concurrent.atomic.AtomicBoolean adRefreshScheduled =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
     private final Runnable adBundleRefreshRunnable = new Runnable() {
         @Override // java.lang.Runnable
         public void run() {
+            adRefreshScheduled.set(false);
             onAdBundleChanged();
         }
     };
@@ -503,6 +506,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.cookies = cookies;
         this.extras = new BiliExtras(cookies, api);
         this.item = item;
+        Diagnostics.log("Player", "open bvid=" + (item == null ? "?" : item.bvid)
+            + " title=" + (item == null ? "" : String.valueOf(item.title)));
         this.agentEngine = AgentEngine.get(context, cookies, api, this.extras);
         if (item != null && item.bvid != null && !item.bvid.trim().isEmpty()) {
             this.agentEngine.sidebar().focusVideoConversation(item.bvid.trim(), item.title);
@@ -517,8 +522,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                         || !changedBvid.trim().equals(PlayerOverlay.this.item.bvid.trim())) {
                         return;
                     }
-                    PlayerOverlay.this.main.removeCallbacks(PlayerOverlay.this.adBundleRefreshRunnable);
-                    PlayerOverlay.this.main.post(PlayerOverlay.this.adBundleRefreshRunnable);
+                    // AI streaming republishes the bundle every ~60ms; coalesce
+                    // refreshes so the main thread never clones JSON continuously.
+                    if (PlayerOverlay.this.adRefreshScheduled.compareAndSet(false, true)) {
+                        PlayerOverlay.this.main.postDelayed(
+                            PlayerOverlay.this.adBundleRefreshRunnable, 120L);
+                    }
                 }
             };
             adSidebar.addListener(this.adBundleListener);
@@ -1538,17 +1547,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.adSegmentsBvid = bvid;
         this.adSegmentsCheckedAtMs = now;
         this.adSegments.clear();
-        JSONObject bundle = null;
+        JSONArray clips = null;
         AgentEngine eng = this.agentEngine;
         try {
-            if (eng != null && eng.sidebar() != null) bundle = eng.sidebar().cachedBundle(bvid);
+            if (eng != null && eng.sidebar() != null) clips = eng.sidebar().clipsForPlayer(bvid);
         } catch (Throwable ignored) {
-            bundle = null;
+            clips = null;
         }
-        JSONArray clips = bundle == null ? null : bundle.optJSONArray("clips");
-        if (clips == null && bundle != null) clips = bundle.optJSONArray("highlights");
         if (clips == null || clips.length() == 0) return;
-        double durationS = this.durationMs > 0L ? this.durationMs / 1000.0 : bundle.optDouble("duration_s", 0.0);
+        double durationS = this.durationMs > 0L ? this.durationMs / 1000.0 : 0.0;
         double[] starts = new double[clips.length()];
         for (int i = 0; i < clips.length(); i += 1) {
             starts[i] = clipTimeSeconds(clips.optJSONObject(i), "start_s");
@@ -6316,6 +6323,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed) {
             return;
         }
+        Diagnostics.log("Player", "destroy bvid=" + (this.item == null ? "?" : this.item.bvid));
         notifyAnalysisVideoClosed();
         releaseSharedDrawer(false);
         Log.i("BiiBiiAgentBack", "destroy start");
@@ -6341,6 +6349,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.main.removeCallbacks(this.arHintHideRunnable);
         this.main.removeCallbacks(this.adSkipNoticeHideRunnable);
         this.main.removeCallbacks(this.adBundleRefreshRunnable);
+        this.adRefreshScheduled.set(false);
         if (this.adBundleListener != null) {
             try {
                 SidebarAiService service = this.agentEngine == null ? null : this.agentEngine.sidebar();
