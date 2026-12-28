@@ -4168,11 +4168,28 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         hint.setSingleLine(true);
         hint.setIncludeFontPadding(false);
         hint.setGravity(Gravity.CENTER);
+        hint.setShadowLayer(NativeTheme.dp(context, 3.0f), 0.0f,
+            NativeTheme.dp(context, 1.0f), 0x66000000);
         box.addView(hint, new LinearLayout.LayoutParams(-2, -2));
 
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
+        GradientDrawable chip = new GradientDrawable();
+        chip.setShape(GradientDrawable.RECTANGLE);
+        chip.setCornerRadius(NativeTheme.dp(context, 18.0f));
+        if (fullscreen) {
+            // Fullscreen portrait: let the pink chip feather out towards both
+            // sides instead of ending in a hard pill edge.
+            chip.setColors(new int[]{0x00FB7299, 0xFFFB7299, 0xFFFB7299, 0x00FB7299},
+                new float[]{0.0f, 0.18f, 0.82f, 1.0f});
+        } else {
+            chip.setColor(0xFFFB7299);
+        }
+        row.setBackground(chip);
+        int chipPadH = NativeTheme.dp(context, fullscreen ? 28.0f : 16.0f);
+        int chipPadV = NativeTheme.dp(context, 6.0f);
+        row.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
         String text = "横屏观看";
         TextView[] chars = new TextView[text.length()];
         for (int i = 0; i < chars.length; i += 1) {
@@ -4180,7 +4197,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             ch.setText(String.valueOf(text.charAt(i)));
             ch.setTextSize(2, 16.5f);
             ch.setTypeface(NativeTheme.titleTypeface());
-            ch.setTextColor(0xFFFB7299);
+            ch.setTextColor(0xFFFFFFFF);
+            ch.setShadowLayer(NativeTheme.dp(context, 3.0f), 0.0f,
+                NativeTheme.dp(context, 1.0f), 0x55000000);
             ch.setSingleLine(true);
             ch.setIncludeFontPadding(false);
             ch.setGravity(Gravity.CENTER);
@@ -4190,7 +4209,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             chars[i] = ch;
         }
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-2, -2);
-        rowLp.topMargin = NativeTheme.dp(context, 1.0f);
+        rowLp.topMargin = NativeTheme.dp(context, 3.0f);
         box.addView(row, rowLp);
         box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
@@ -5176,20 +5195,27 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 view.setTranslationX(0.0f);
             }
         }
+        final int width = this.contentHost.getWidth();
+        final boolean animateSwitch = outgoing != null && width > 0;
+        if (animateSwitch && this.dockBlur != null) {
+            // The dock blur software-draws its source page on every capture.
+            // Keep it frozen while both pages slide; otherwise the whole
+            // comments page is redrawn at ~30ms intervals during the gesture.
+            this.dockBlur.setCapturePaused(true);
+        }
         updateDockBlurSource();
         updateTabStyles();
         if (this.detailView != null) {
             this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
         }
-        final int width = this.contentHost.getWidth();
-        if (outgoing == null || width <= 0) {
+        if (!animateSwitch) {
             incoming.setVisibility(0);
             incoming.setTranslationX(0.0f);
             if (outgoing != null) {
                 outgoing.setVisibility(8);
                 outgoing.setTranslationX(0.0f);
-                return;
             }
+            resumeDockBlurAfterTabSwitch();
             return;
         }
         int direction = index <= previous ? -1 : 1;
@@ -5199,7 +5225,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         outgoing.setTranslationX(0.0f);
         this.contentHost.bringChildToFront(incoming);
         ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
-        animator.setDuration(280L);
+        animator.setDuration(240L);
         animator.setInterpolator(new DecelerateInterpolator(1.6f));
         final View out = outgoing;
         final int dir = direction;
@@ -5222,10 +5248,19 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 incoming.setVisibility(0);
                 out.setTranslationX(0.0f);
                 out.setVisibility(8);
+                PlayerOverlay.this.resumeDockBlurAfterTabSwitch();
             }
         });
         this.tabSwitchAnimator = animator;
         animator.start();
+    }
+
+    private void resumeDockBlurAfterTabSwitch() {
+        if (this.dockBlur == null || this.closing || this.destroyed || this.pipMode
+            || this.portraitFullscreen || this.landscapeStage) {
+            return;
+        }
+        this.dockBlur.setCapturePaused(false);
     }
 
     static /* synthetic */ void lambda$selectTab$33(View in, int dir, int travel, View out, ValueAnimator a) {

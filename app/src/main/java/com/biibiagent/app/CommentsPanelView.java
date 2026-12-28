@@ -1047,11 +1047,18 @@ final class CommentsPanelView extends FrameLayout {
                 boolean cancelled = event.getActionMasked() == 3;
                 this.swiping = false;
                 if (horizontal && !cancelled) {
-                    springBackFromSwipe();
                     if (this.dismissListener != null) {
+                        springBackFromSwipe();
                         performHapticFeedback(1);
                         switchSort(direction < 0.0f ? 1 : 0);
                     } else if (this.swipeListener != null) {
+                        // The host owns the adjacent-tab slide. Reset in place
+                        // instead of starting a competing spring animation.
+                        animate().cancel();
+                        setTranslationX(0.0f);
+                        setScaleX(1.0f);
+                        setScaleY(1.0f);
+                        setAlpha(1.0f);
                         this.swipeListener.accept(upDx < 0.0f ? 1 : -1);
                     }
                 } else if (getTranslationX() != 0.0f) {
