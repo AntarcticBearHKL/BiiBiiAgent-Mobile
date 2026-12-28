@@ -4492,10 +4492,20 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     void setRotatePromptVisible(boolean visible, int orientationDegrees) {
         if (this.destroyed || this.closing) return;
         boolean next = visible && PlaybackOrientation.mode(getContext()) == PlaybackOrientation.POPUP;
+        boolean wasVisible = this.rotatePromptVisible;
+        int previousRotation = this.rotatePromptRotation;
         if (next) {
             updateRotatePromptRotation(orientationDegrees);
         }
-        if (this.rotatePromptVisible == next) return;
+        // 横屏观看 and 侧躺观看 are separate prompts: when the newly shown one
+        // replaces the other while still visible, discard the old 3s timer and
+        // restart the fade from the beginning instead of sharing its remainder.
+        boolean kindChanged = next && wasVisible
+            && (previousRotation == 180) != (this.rotatePromptRotation == 180);
+        if (wasVisible == next) {
+            if (kindChanged) scheduleRotatePromptAutoHide();
+            return;
+        }
         this.rotatePromptVisible = next;
         if (!next) cancelRotatePromptAutoHide();
         applyRotatePromptState();
