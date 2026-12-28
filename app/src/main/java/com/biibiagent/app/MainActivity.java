@@ -1696,6 +1696,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                                 MainActivity.this.playerPromptLandscape = false;
                                 MainActivity.this.playerPhysicalLandscape = false;
                                 MainActivity.this.playerLandscapeSuppressed = false;
+                                // The phone is returning upright from prompt-entered landscape:
+                                // clear the latched landscape state immediately so the window's
+                                // portrait relayout cannot briefly show the pink prompt again.
+                                MainActivity.this.resetOrientationLandscapeState();
                                 if (MainActivity.this.overlay != null) {
                                     MainActivity.this.overlay.setRotatePromptVisible(false);
                                 }

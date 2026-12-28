@@ -4333,18 +4333,17 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         startRotatePromptCountdown();
     }
 
-    /** Runs the 3s auto-hide as a visible countdown: shrinking line, seconds label and a slow fade. */
+    /** Runs the 3s auto-hide as a slow fade to transparent (no countdown text). */
     private void startRotatePromptCountdown() {
         cancelRotatePromptAutoHide();
         boolean show = this.rotatePromptVisible && !this.pipMode && !this.closing && !this.destroyed;
         if (!show) return;
-        final int totalSeconds = Math.max(1, Math.round(ROTATE_PROMPT_AUTO_HIDE_MS / 1000.0f));
-        String initialLabel = ROTATE_PROMPT_HINT + " · " + totalSeconds + "s";
         for (RotatePromptUi prompt : this.rotatePrompts) {
+            if (prompt.hint != null) prompt.hint.setText(ROTATE_PROMPT_HINT);
             if (prompt.box.getVisibility() != VISIBLE) continue;
             prompt.box.setAlpha(1.0f);
-            if (prompt.hint != null) prompt.hint.setText(initialLabel);
         }
+        if (this.chatDrawer != null) this.chatDrawer.setPromptPinkAlpha(1.0f);
         final ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
         this.rotatePromptCountdown = animator;
         animator.setDuration(ROTATE_PROMPT_AUTO_HIDE_MS);
@@ -4354,14 +4353,14 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             public void onAnimationUpdate(ValueAnimator animation) {
                 float t = (Float) animation.getAnimatedValue();
                 float alpha = Math.max(0.0f, 1.0f - t * t);
-                long seconds = Math.max(1L, Math.round(totalSeconds * (1.0f - t)));
-                String label = ROTATE_PROMPT_HINT + " · " + seconds + "s";
                 for (RotatePromptUi prompt : PlayerOverlay.this.rotatePrompts) {
-                    if (prompt.hint != null && !label.contentEquals(prompt.hint.getText())) {
-                        prompt.hint.setText(label);
-                    }
                     if (prompt.box.getVisibility() != VISIBLE) continue;
                     prompt.box.setAlpha(alpha);
+                }
+                // The dock prompt is a pink mask laid over the shared drawer;
+                // fade that mask with the prompt so both turn transparent together.
+                if (PlayerOverlay.this.chatDrawer != null) {
+                    PlayerOverlay.this.chatDrawer.setPromptPinkAlpha(alpha);
                 }
             }
         });

@@ -824,6 +824,16 @@ class ChatDrawerOverlay extends FrameLayout {
         return this.favoritesSource != null;
     }
 
+    /** Drive the pink prompt mask opacity directly while its slow fade-out runs. */
+    void setPromptPinkAlpha(float alpha) {
+        if (this.promptPinkBackdrop == null || !this.promptPinkActive) return;
+        float clamped = Math.max(0.0f, Math.min(1.0f, alpha));
+        this.promptPinkBackdrop.animate().cancel();
+        this.promptPinkBackdrop.setVisibility(VISIBLE);
+        this.promptPinkBackdrop.setAlpha(clamped);
+        invalidate();
+    }
+
     void setPromptPinkActive(final boolean active) {
         if (this.promptPinkBackdrop == null || this.promptPinkDrawable == null) return;
         if (this.promptPinkActive == active) return;
