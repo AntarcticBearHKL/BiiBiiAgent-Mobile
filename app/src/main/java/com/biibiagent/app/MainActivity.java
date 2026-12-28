@@ -309,6 +309,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
             @Override
             public void onDrawerClosed() {
+                if (MainActivity.this.searchVisible && MainActivity.this.tabBar != null) {
+                    // The AI drawer was opened from the search page's drawer swipe.
+                    // Once it closes, hand the bottom back to the search drawer.
+                    MainActivity.this.tabBar.setHidden(true, true);
+                }
                 MainActivity.this.scheduleAgentRetentionCleanup(1800L);
             }
 
@@ -1108,6 +1113,22 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     @Override // com.biibiagent.app.FeedView.Host
     public void onOpenLink(String url, String title) {
         openLink(url, title);
+    }
+
+    @Override // com.biibiagent.app.FeedView.Host
+    public void onSearchDrawerExpand() {
+        openSearchAiDrawer();
+    }
+
+    /** Search page drawer swipe-up: open the shared AI/history drawer above search. */
+    private void openSearchAiDrawer() {
+        if (this.tabBar == null || this.root == null || !this.searchVisible) return;
+        updateDrawerBackdropSource();
+        this.tabBar.setHidden(false, false);
+        if (this.tabBar.getParent() == this.root) {
+            this.root.bringChildToFront(this.tabBar);
+        }
+        this.tabBar.openHistory();
     }
 
     @Override // com.biibiagent.app.FeedView.Host
@@ -4054,6 +4075,12 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             }
             return;
         }
+        if (this.searchVisible && this.tabBar != null && this.tabBar.isExpanded()) {
+            // The AI drawer opened from the search page sits above search; back
+            // closes the drawer first and returns to search instead of closing it.
+            this.tabBar.collapse();
+            return;
+        }
         if (this.feed != null && this.feed.isSearchOpen()) {
             this.feed.closeSearchFromHost(swipeEdge);
             return;
@@ -4137,6 +4164,12 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             if (!this.fish.handleBack()) {
                 closeAgentView();
             }
+            return;
+        }
+        if (this.searchVisible && this.tabBar != null && this.tabBar.isExpanded()) {
+            // The AI drawer opened from the search page sits above search; back
+            // closes the drawer first and returns to search instead of closing it.
+            this.tabBar.collapse();
             return;
         }
         if (this.feed != null && this.feed.isSearchOpen()) {

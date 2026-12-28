@@ -58,11 +58,16 @@ final class SearchView extends FrameLayout {
         void open(String url, String title);
     }
 
+    interface OnExpandDrawer {
+        void expand();
+    }
+
     private final Context context;
     private final BiliApi api;
     private final OnOpen onOpen;
     private final OnOpenUser onOpenUser;
     private final OnOpenLink onOpenLink;
+    private final OnExpandDrawer onExpandDrawer;
     private final Runnable onClose;
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -115,13 +120,14 @@ final class SearchView extends FrameLayout {
     };
 
     SearchView(Context context, BiliApi api, OnOpen onOpen, OnOpenUser onOpenUser,
-               OnOpenLink onOpenLink, Runnable onClose) {
+               OnOpenLink onOpenLink, OnExpandDrawer onExpandDrawer, Runnable onClose) {
         super(context);
         this.context = context;
         this.api = api;
         this.onOpen = onOpen;
         this.onOpenUser = onOpenUser;
         this.onOpenLink = onOpenLink;
+        this.onExpandDrawer = onExpandDrawer;
         this.onClose = onClose;
         setBackgroundColor(NativeTheme.background(context));
         setClickable(true);
@@ -262,6 +268,13 @@ final class SearchView extends FrameLayout {
             @Override
             public void onSelect(int index) {
                 onDrawerSelect(index);
+            }
+        });
+        this.drawer.setOnExpand(new SearchDrawerView.OnExpand() {
+            @Override
+            public void onExpand() {
+                hideKeyboard();
+                if (onExpandDrawer != null) onExpandDrawer.expand();
             }
         });
         addView(this.drawer, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));

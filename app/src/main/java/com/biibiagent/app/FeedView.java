@@ -162,6 +162,8 @@ final class FeedView extends FrameLayout {
 
         void onSearchVisibility(boolean z);
 
+        void onSearchDrawerExpand();
+
         void onToolbarHidden(boolean z);
 
         void onBackgroundPrepare(VideoItem videoItem, int qn);
@@ -1517,6 +1519,11 @@ final class FeedView extends FrameLayout {
             @Override
             public void open(String url, String title) {
                 host.onOpenLink(url, title);
+            }
+        }, new SearchView.OnExpandDrawer() {
+            @Override
+            public void expand() {
+                host.onSearchDrawerExpand();
             }
         }, new Runnable() {
         final FeedView f$0 = FeedView.this; // from class: com.biibiagent.app.FeedView$$ExternalSyntheticLambda11

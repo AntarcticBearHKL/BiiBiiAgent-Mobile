@@ -6,7 +6,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -25,6 +27,10 @@ final class SearchDrawerView extends FrameLayout {
         void onSelect(int index);
     }
 
+    interface OnExpand {
+        void onExpand();
+    }
+
     private final Context context;
     private final FrameLayout sheet;
     private final FrostedBackdropView blur;
@@ -38,11 +44,18 @@ final class SearchDrawerView extends FrameLayout {
     private String currentKey = "";
     private int selected = -1;
     private Listener listener;
+    private OnExpand onExpand;
+    private final int touchSlop;
+    private boolean sheetEligible;
+    private boolean sheetDragging;
+    private float dragDownRawX;
+    private float dragDownRawY;
 
     SearchDrawerView(Context context) {
         super(context);
         this.context = context;
         this.navInset = navBarHeight(context);
+        this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -111,6 +124,65 @@ final class SearchDrawerView extends FrameLayout {
 
     void setListener(Listener value) {
         this.listener = value;
+    }
+
+    void setOnExpand(OnExpand value) {
+        this.onExpand = value;
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float x = ev.getX();
+            float y = ev.getY();
+            this.sheetEligible = x >= this.sheet.getLeft() && x <= this.sheet.getRight()
+                && y >= this.sheet.getTop() && y <= this.sheet.getBottom();
+            this.dragDownRawX = ev.getRawX();
+            this.dragDownRawY = ev.getRawY();
+            this.sheetDragging = false;
+            if (this.sheetEligible) this.sheet.animate().cancel();
+            return false;
+        }
+        if (!this.sheetEligible || action != MotionEvent.ACTION_MOVE) return false;
+        float dy = ev.getRawY() - this.dragDownRawY;
+        float dx = ev.getRawX() - this.dragDownRawX;
+        if (dy < -this.touchSlop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+            this.sheetDragging = true;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        if (!this.sheetDragging) return super.onTouchEvent(ev);
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_MOVE) {
+            float offset = ev.getRawY() - this.dragDownRawY;
+            float max = dp(60.0f);
+            this.sheet.setTranslationY(Math.max(-max, Math.min(0.0f, offset * 0.4f)));
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            this.sheetDragging = false;
+            float dy = ev.getRawY() - this.dragDownRawY;
+            boolean expand = dy < -dp(22.0f);
+            this.sheet.animate().translationY(0.0f).setDuration(150L)
+                .setInterpolator(DrawerMotion.easeOut()).start();
+            if (expand && this.onExpand != null) {
+                Haptics.tap(this);
+                this.onExpand.onExpand();
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            this.sheetDragging = false;
+            this.sheet.animate().translationY(0.0f).setDuration(120L)
+                .setInterpolator(DrawerMotion.easeOut()).start();
+            return true;
+        }
+        return true;
     }
 
     void setTabs(String[] values, int selectedIndex) {
