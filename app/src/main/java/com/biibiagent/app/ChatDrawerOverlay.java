@@ -141,6 +141,9 @@ class ChatDrawerOverlay extends FrameLayout {
     private final View scrim;
     private final DrawerSheet sheet;
     private final FrostedBackdropView sheetBackdrop;
+    private View promptPinkBackdrop;
+    private PinkGradientDrawable promptPinkDrawable;
+    private boolean promptPinkActive;
     private final LinearLayout sheetContent;
     private final FrameLayout body;
     private final Map<String, VideoItem> videoCardCache = new HashMap<>();
@@ -483,6 +486,17 @@ class ChatDrawerOverlay extends FrameLayout {
         this.sheetBackdrop.setTint(NativeTheme.drawerTint(context, isDark()));
         this.sheet.addView(this.sheetBackdrop, new FrameLayout.LayoutParams(-1, -1));
 
+        // Covers the whole drawer (grip + peek) with the animated pink
+        // call-to-action gradient while the "横屏观看" prompt is showing.
+        this.promptPinkDrawable = new PinkGradientDrawable();
+        this.promptPinkBackdrop = new View(context);
+        this.promptPinkBackdrop.setClickable(false);
+        this.promptPinkBackdrop.setBackground(this.promptPinkDrawable);
+        this.promptPinkBackdrop.setAlpha(0f);
+        this.promptPinkBackdrop.setVisibility(GONE);
+        this.sheet.addView(this.promptPinkBackdrop, 1,
+            new FrameLayout.LayoutParams(-1, -1));
+
         this.sheetContent = new LinearLayout(context);
         this.sheetContent.setOrientation(LinearLayout.VERTICAL);
         this.sheetContent.setPadding(0, 0, 0, navInset);
@@ -808,6 +822,36 @@ class ChatDrawerOverlay extends FrameLayout {
 
     protected boolean hasFavoritesSource() {
         return this.favoritesSource != null;
+    }
+
+    void setPromptPinkActive(final boolean active) {
+        if (this.promptPinkBackdrop == null || this.promptPinkDrawable == null) return;
+        if (this.promptPinkActive == active) return;
+        this.promptPinkActive = active;
+        this.promptPinkBackdrop.animate().cancel();
+        if (active) {
+            this.promptPinkBackdrop.setVisibility(VISIBLE);
+            this.promptPinkDrawable.start();
+            this.promptPinkBackdrop.animate().alpha(1f).setDuration(260L)
+                .setInterpolator(DrawerMotion.easeOut()).start();
+        } else {
+            this.promptPinkBackdrop.animate().alpha(0f).setDuration(200L)
+                .setInterpolator(DrawerMotion.easeOut())
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!promptPinkActive && promptPinkBackdrop != null) {
+                            promptPinkBackdrop.setVisibility(GONE);
+                            promptPinkDrawable.stop();
+                        }
+                    }
+                }).start();
+        }
+        if (this.gripBarView != null) {
+            int color = active ? 0x66FFFFFF : (isDark() ? 0x40FFFFFF : 0x2E111827);
+            this.gripBarView.setBackground(NativeTheme.rounded(color, dp(2)));
+        }
+        invalidate();
     }
 
     void setPeekView(View view) {
@@ -3752,7 +3796,8 @@ class ChatDrawerOverlay extends FrameLayout {
         }
         applyBackdropStyle();
         if (gripBarView != null) {
-            gripBarView.setBackground(NativeTheme.rounded(dark ? 0x40FFFFFF : 0x2E111827, dp(2)));
+            int gripColor = promptPinkActive ? 0x66FFFFFF : (dark ? 0x40FFFFFF : 0x2E111827);
+            gripBarView.setBackground(NativeTheme.rounded(gripColor, dp(2)));
         }
         for (int i = 0; i < hairlines.size(); i += 1) {
             hairlines.get(i).setBackgroundColor(NativeTheme.hairline(context, dark));

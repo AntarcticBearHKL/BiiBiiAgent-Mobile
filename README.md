@@ -107,7 +107,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 # 产物：app\build\outputs\apk\release\app-release.apk
 ```
 
-当前包名是 `com.biibiagent.app`，版本号 1.0.5（versionCode 1005）。它和旧版 `com.bibiagent.app` 是两个不同的应用，装新包前先卸载旧版哔哔姬；旧版本的数据不会迁移。
+当前包名是 `com.biibiagent.app`，版本号 1.0.6（versionCode 1006）。它和旧版 `com.bibiagent.app` 是两个不同的应用，装新包前先卸载旧版哔哔姬；旧版本的数据不会迁移。
 
 ### iOS
 

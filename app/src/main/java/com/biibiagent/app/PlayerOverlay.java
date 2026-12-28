@@ -98,12 +98,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         final LinearLayout row;
         final TextView[] chars;
         final boolean fullscreen;
+        final PinkGradientDrawable gradient;
 
-        RotatePromptUi(LinearLayout box, LinearLayout row, TextView[] chars, boolean fullscreen) {
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView[] chars, boolean fullscreen,
+                       PinkGradientDrawable gradient) {
             this.box = box;
             this.row = row;
             this.chars = chars;
             this.fullscreen = fullscreen;
+            this.gradient = gradient;
         }
     }
     private final BiliApi api;
@@ -4153,18 +4156,29 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        box.setPadding(0, 0, 0, NativeTheme.dp(context, 4.0f));
-        box.setBackground(null);
+        int boxPadH = fullscreen ? NativeTheme.dp(context, 32.0f) : 0;
+        box.setPadding(boxPadH, 0, boxPadH, NativeTheme.dp(context, 4.0f));
         box.setClickable(true);
         box.setFocusable(true);
         box.setContentDescription("横屏观看，左右滑动关闭");
+        PinkGradientDrawable gradient = null;
+        if (fullscreen) {
+            // Fullscreen portrait has no full-width drawer: draw the same
+            // animated pink gradient behind the prompt and feather it out to
+            // both sides.
+            gradient = new PinkGradientDrawable();
+            gradient.setFeatherEdges(true);
+            box.setBackground(gradient);
+        } else {
+            box.setBackground(null);
+        }
 
         // The swipe hint is for portrait viewing, so it never rotates.
         TextView hint = new TextView(context);
         hint.setText("左右滑动关闭");
         hint.setTextSize(2, 10.0f);
         hint.setTypeface(NativeTheme.titleTypeface());
-        hint.setTextColor(0xCCFB7299);
+        hint.setTextColor(0xFFFFFFFF);
         hint.setSingleLine(true);
         hint.setIncludeFontPadding(false);
         hint.setGravity(Gravity.CENTER);
@@ -4175,21 +4189,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        GradientDrawable chip = new GradientDrawable();
-        chip.setShape(GradientDrawable.RECTANGLE);
-        chip.setCornerRadius(NativeTheme.dp(context, 18.0f));
-        if (fullscreen) {
-            // Fullscreen portrait: let the pink chip feather out towards both
-            // sides instead of ending in a hard pill edge.
-            chip.setColors(new int[]{0x00FB7299, 0xFFFB7299, 0xFFFB7299, 0x00FB7299},
-                new float[]{0.0f, 0.18f, 0.82f, 1.0f});
-        } else {
-            chip.setColor(0xFFFB7299);
-        }
-        row.setBackground(chip);
-        int chipPadH = NativeTheme.dp(context, fullscreen ? 28.0f : 16.0f);
-        int chipPadV = NativeTheme.dp(context, 6.0f);
-        row.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
+        row.setBackground(null);
         String text = "横屏观看";
         TextView[] chars = new TextView[text.length()];
         for (int i = 0; i < chars.length; i += 1) {
@@ -4218,7 +4218,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        RotatePromptUi ui = new RotatePromptUi(box, row, chars, fullscreen);
+        RotatePromptUi ui = new RotatePromptUi(box, row, chars, fullscreen, gradient);
         this.rotatePrompts.add(ui);
         return ui;
     }
@@ -4455,12 +4455,19 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (!show) cancelRotatePromptAutoHide();
         boolean showFullscreen = show && this.portraitFullscreen && !this.landscapeStage;
         boolean showDock = show && !showFullscreen;
+        if (this.chatDrawer != null) {
+            this.chatDrawer.setPromptPinkActive(showDock);
+        }
         for (RotatePromptUi prompt : this.rotatePrompts) {
             boolean visible = prompt.fullscreen ? showFullscreen : showDock;
             prompt.box.animate().cancel();
             prompt.box.setTranslationX(0.0f);
             prompt.box.setAlpha(1.0f);
             prompt.box.setVisibility(visible ? VISIBLE : GONE);
+            if (prompt.gradient != null) {
+                if (visible) prompt.gradient.start();
+                else prompt.gradient.stop();
+            }
             if (visible && prompt.fullscreen) {
                 prompt.box.bringToFront();
                 if (this.activeGuide != null || this.activeCoach != null) {
