@@ -97,17 +97,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         final LinearLayout box;
         final LinearLayout row;
         final TextView hint;
-        final View progress;
         final TextView[] chars;
         final boolean fullscreen;
         final PinkGradientDrawable gradient;
 
-        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, View progress, TextView[] chars,
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, TextView[] chars,
                        boolean fullscreen, PinkGradientDrawable gradient) {
             this.box = box;
             this.row = row;
             this.hint = hint;
-            this.progress = progress;
             this.chars = chars;
             this.fullscreen = fullscreen;
             this.gradient = gradient;
@@ -4176,19 +4174,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             box.setBackground(null);
         }
 
-        // Countdown line: drains across the prompt as the 3s auto-hide runs.
-        View progress = new View(context);
-        GradientDrawable progressBg = new GradientDrawable();
-        progressBg.setColor(0x99FFFFFF);
-        progressBg.setCornerRadius(NativeTheme.dp(context, 1.0f));
-        progress.setBackground(progressBg);
-        progress.setPivotX(0.0f);
-        progress.setAlpha(1.0f);
-        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
-            -1, NativeTheme.dp(context, 2.0f));
-        progressLp.bottomMargin = NativeTheme.dp(context, 8.0f);
-        box.addView(progress, progressLp);
-
         // The swipe hint is for portrait viewing, so it never rotates.
         TextView hint = new TextView(context);
         hint.setText(ROTATE_PROMPT_HINT);
@@ -4234,7 +4219,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        RotatePromptUi ui = new RotatePromptUi(box, row, hint, progress, chars, fullscreen, gradient);
+        RotatePromptUi ui = new RotatePromptUi(box, row, hint, chars, fullscreen, gradient);
         this.rotatePrompts.add(ui);
         return ui;
     }
@@ -4359,10 +4344,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             if (prompt.box.getVisibility() != VISIBLE) continue;
             prompt.box.setAlpha(1.0f);
             if (prompt.hint != null) prompt.hint.setText(initialLabel);
-            if (prompt.progress != null) {
-                prompt.progress.setScaleX(1.0f);
-                prompt.progress.setAlpha(1.0f);
-            }
         }
         final ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
         this.rotatePromptCountdown = animator;
@@ -4381,9 +4362,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     }
                     if (prompt.box.getVisibility() != VISIBLE) continue;
                     prompt.box.setAlpha(alpha);
-                    if (prompt.progress != null) {
-                        prompt.progress.setScaleX(Math.max(0.0f, 1.0f - t));
-                    }
                 }
             }
         });
@@ -4527,7 +4505,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             prompt.box.animate().cancel();
             prompt.box.setTranslationX(0.0f);
             prompt.box.setVisibility(visible ? VISIBLE : GONE);
-            if (prompt.progress != null) prompt.progress.setScaleX(1.0f);
             if (prompt.hint != null) prompt.hint.setText(ROTATE_PROMPT_HINT);
             if (!visible || this.rotatePromptCountdown == null) {
                 prompt.box.setAlpha(1.0f);
