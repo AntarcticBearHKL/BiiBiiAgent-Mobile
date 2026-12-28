@@ -43,8 +43,8 @@ final class SearchView extends FrameLayout {
     private static final int MODE_RESULTS = 2;
 
     private static final String[] LANDING_LABELS = {"热搜", "搜索"};
-    private static final String[] FILTER_KEYS = {"all", "video", "user", "bangumi", "film", "live"};
-    private static final String[] FILTER_LABELS = {"全部", "视频", "用户", "番剧", "影视", "直播"};
+    private static final String[] FILTER_KEYS = {"all", "video", "user"};
+    private static final String[] FILTER_LABELS = {"全部", "视频", "用户"};
 
     interface OnOpen {
         void open(VideoItem videoItem);

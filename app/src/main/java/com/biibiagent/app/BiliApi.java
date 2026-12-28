@@ -698,7 +698,7 @@ final class BiliApi {
         JSONArray merged = new JSONArray();
         boolean anyOk = false;
         Throwable lastError = null;
-        String[] kinds = {"video", "user", "bangumi", "film", "live"};
+        String[] kinds = {"video", "user"};
         for (int k = 0; k < kinds.length; k += 1) {
             String kind = kinds[k];
             try {
