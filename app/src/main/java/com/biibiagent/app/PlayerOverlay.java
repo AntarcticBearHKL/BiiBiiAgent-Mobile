@@ -96,14 +96,18 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private static final class RotatePromptUi {
         final LinearLayout box;
         final LinearLayout row;
+        final TextView hint;
+        final View progress;
         final TextView[] chars;
         final boolean fullscreen;
         final PinkGradientDrawable gradient;
 
-        RotatePromptUi(LinearLayout box, LinearLayout row, TextView[] chars, boolean fullscreen,
-                       PinkGradientDrawable gradient) {
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, View progress, TextView[] chars,
+                       boolean fullscreen, PinkGradientDrawable gradient) {
             this.box = box;
             this.row = row;
+            this.hint = hint;
+            this.progress = progress;
             this.chars = chars;
             this.fullscreen = fullscreen;
             this.gradient = gradient;
@@ -307,12 +311,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private int rotatePromptRotation = 270;
     private boolean rotatePromptReversed;
     private static final long ROTATE_PROMPT_AUTO_HIDE_MS = 3000L;
-    private final Runnable rotatePromptAutoHideRunnable = new Runnable() {
-        @Override // java.lang.Runnable
-        public void run() {
-            autoDismissRotatePrompt();
-        }
-    };
+    private static final String ROTATE_PROMPT_HINT = "左右滑动关闭";
+    private ValueAnimator rotatePromptCountdown;
     private final TextView[] tabLabels;
     private long tabLockUntil;
     private ValueAnimator tabSwitchAnimator;
@@ -1254,9 +1254,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         ensureChatDrawer();
         this.fullscreenRotatePrompt = createRotatePrompt(true);
-        FrameLayout.LayoutParams fullscreenPromptParams = new FrameLayout.LayoutParams(-2, -2);
+        FrameLayout.LayoutParams fullscreenPromptParams = new FrameLayout.LayoutParams(-1, -2);
         fullscreenPromptParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        fullscreenPromptParams.bottomMargin = this.navInset + NativeTheme.dp(context, 4.0f);
+        fullscreenPromptParams.bottomMargin = 0;
         addView(this.fullscreenRotatePrompt.box, fullscreenPromptParams);
         applyRotatePromptState();
     }
@@ -4156,26 +4156,42 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int boxPadH = fullscreen ? NativeTheme.dp(context, 32.0f) : 0;
-        box.setPadding(boxPadH, 0, boxPadH, NativeTheme.dp(context, 4.0f));
+        int boxPadH = fullscreen ? NativeTheme.dp(context, 24.0f) : 0;
+        int boxPadTop = fullscreen ? NativeTheme.dp(context, 9.0f) : 0;
+        int boxPadBottom = fullscreen
+            ? this.navInset + NativeTheme.dp(context, 12.0f)
+            : NativeTheme.dp(context, 4.0f);
+        box.setPadding(boxPadH, boxPadTop, boxPadH, boxPadBottom);
         box.setClickable(true);
         box.setFocusable(true);
         box.setContentDescription("横屏观看，左右滑动关闭");
         PinkGradientDrawable gradient = null;
         if (fullscreen) {
-            // Fullscreen portrait has no full-width drawer: draw the same
-            // animated pink gradient behind the prompt and feather it out to
-            // both sides.
+            // Fullscreen portrait uses the same full-width animated pink sheet
+            // as the bottom drawer prompt.
             gradient = new PinkGradientDrawable();
-            gradient.setFeatherEdges(true);
+            gradient.setFeatherEdges(false);
             box.setBackground(gradient);
         } else {
             box.setBackground(null);
         }
 
+        // Countdown line: drains across the prompt as the 3s auto-hide runs.
+        View progress = new View(context);
+        GradientDrawable progressBg = new GradientDrawable();
+        progressBg.setColor(0x99FFFFFF);
+        progressBg.setCornerRadius(NativeTheme.dp(context, 1.0f));
+        progress.setBackground(progressBg);
+        progress.setPivotX(0.0f);
+        progress.setAlpha(1.0f);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(
+            -1, NativeTheme.dp(context, 2.0f));
+        progressLp.bottomMargin = NativeTheme.dp(context, 8.0f);
+        box.addView(progress, progressLp);
+
         // The swipe hint is for portrait viewing, so it never rotates.
         TextView hint = new TextView(context);
-        hint.setText("左右滑动关闭");
+        hint.setText(ROTATE_PROMPT_HINT);
         hint.setTextSize(2, 10.0f);
         hint.setTypeface(NativeTheme.titleTypeface());
         hint.setTextColor(0xFFFFFFFF);
@@ -4218,7 +4234,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        RotatePromptUi ui = new RotatePromptUi(box, row, chars, fullscreen, gradient);
+        RotatePromptUi ui = new RotatePromptUi(box, row, hint, progress, chars, fullscreen, gradient);
         this.rotatePrompts.add(ui);
         return ui;
     }
@@ -4319,13 +4335,70 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private void cancelRotatePromptAutoHide() {
-        if (this.main != null) this.main.removeCallbacks(this.rotatePromptAutoHideRunnable);
+        ValueAnimator animator = this.rotatePromptCountdown;
+        this.rotatePromptCountdown = null;
+        if (animator != null) {
+            animator.removeAllUpdateListeners();
+            animator.removeAllListeners();
+            animator.cancel();
+        }
     }
 
     private void scheduleRotatePromptAutoHide() {
-        if (this.main == null) return;
-        this.main.removeCallbacks(this.rotatePromptAutoHideRunnable);
-        this.main.postDelayed(this.rotatePromptAutoHideRunnable, ROTATE_PROMPT_AUTO_HIDE_MS);
+        startRotatePromptCountdown();
+    }
+
+    /** Runs the 3s auto-hide as a visible countdown: shrinking line, seconds label and a slow fade. */
+    private void startRotatePromptCountdown() {
+        cancelRotatePromptAutoHide();
+        boolean show = this.rotatePromptVisible && !this.pipMode && !this.closing && !this.destroyed;
+        if (!show) return;
+        final int totalSeconds = Math.max(1, Math.round(ROTATE_PROMPT_AUTO_HIDE_MS / 1000.0f));
+        String initialLabel = ROTATE_PROMPT_HINT + " · " + totalSeconds + "s";
+        for (RotatePromptUi prompt : this.rotatePrompts) {
+            if (prompt.box.getVisibility() != VISIBLE) continue;
+            prompt.box.setAlpha(1.0f);
+            if (prompt.hint != null) prompt.hint.setText(initialLabel);
+            if (prompt.progress != null) {
+                prompt.progress.setScaleX(1.0f);
+                prompt.progress.setAlpha(1.0f);
+            }
+        }
+        final ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        this.rotatePromptCountdown = animator;
+        animator.setDuration(ROTATE_PROMPT_AUTO_HIDE_MS);
+        animator.setInterpolator(new android.view.animation.LinearInterpolator());
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator animation) {
+                float t = (Float) animation.getAnimatedValue();
+                float alpha = Math.max(0.0f, 1.0f - t * t);
+                long seconds = Math.max(1L, Math.round(totalSeconds * (1.0f - t)));
+                String label = ROTATE_PROMPT_HINT + " · " + seconds + "s";
+                for (RotatePromptUi prompt : PlayerOverlay.this.rotatePrompts) {
+                    if (prompt.hint != null && !label.contentEquals(prompt.hint.getText())) {
+                        prompt.hint.setText(label);
+                    }
+                    if (prompt.box.getVisibility() != VISIBLE) continue;
+                    prompt.box.setAlpha(alpha);
+                    if (prompt.progress != null) {
+                        prompt.progress.setScaleX(Math.max(0.0f, 1.0f - t));
+                    }
+                }
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override // android.animation.AnimatorListenerAdapter
+            public void onAnimationEnd(Animator animation) {
+                if (animation != PlayerOverlay.this.rotatePromptCountdown) return;
+                PlayerOverlay.this.rotatePromptCountdown = null;
+                if (PlayerOverlay.this.rotatePromptVisible
+                    && !PlayerOverlay.this.destroyed && !PlayerOverlay.this.closing) {
+                    PlayerOverlay.this.autoDismissRotatePrompt();
+                }
+            }
+        });
+        animator.start();
     }
 
     private void autoDismissRotatePrompt() {
@@ -4436,18 +4509,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         if (this.rotatePromptVisible == next) return;
         this.rotatePromptVisible = next;
-        if (next) scheduleRotatePromptAutoHide();
-        else cancelRotatePromptAutoHide();
+        if (!next) cancelRotatePromptAutoHide();
         applyRotatePromptState();
-        if (next) {
-            for (RotatePromptUi prompt : this.rotatePrompts) {
-                if (prompt.box.getVisibility() == VISIBLE) {
-                    prompt.box.setAlpha(0.0f);
-                    prompt.box.animate().alpha(1.0f).setDuration(160L)
-                        .setInterpolator(DrawerMotion.easeOut()).start();
-                }
-            }
-        }
+        if (next) scheduleRotatePromptAutoHide();
     }
 
     private void applyRotatePromptState() {
@@ -4462,8 +4526,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             boolean visible = prompt.fullscreen ? showFullscreen : showDock;
             prompt.box.animate().cancel();
             prompt.box.setTranslationX(0.0f);
-            prompt.box.setAlpha(1.0f);
             prompt.box.setVisibility(visible ? VISIBLE : GONE);
+            if (prompt.progress != null) prompt.progress.setScaleX(1.0f);
+            if (prompt.hint != null) prompt.hint.setText(ROTATE_PROMPT_HINT);
+            if (!visible || this.rotatePromptCountdown == null) {
+                prompt.box.setAlpha(1.0f);
+            }
             if (prompt.gradient != null) {
                 if (visible) prompt.gradient.start();
                 else prompt.gradient.stop();
@@ -6374,6 +6442,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         releaseSharedDrawer(false);
         Log.i("BiiBiiAgentBack", "destroy start");
         this.main.removeCallbacks(this.guideCheckRunnable);
+        cancelRotatePromptAutoHide();
         discardActiveGuide(false);
         cancelLongPressSpeed();
         this.destroyed = true;

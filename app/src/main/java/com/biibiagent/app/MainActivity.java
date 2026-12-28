@@ -123,6 +123,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean playerPromptLandscape = false;
     private boolean playerPhysicalLandscape = false;
     private int lastKnownOrientationDegrees = -1;
+    // Hysteresis for sensor-driven landscape rotation: enter only near a clear
+    // sideways angle, exit only near portrait, and hold the transition briefly.
+    // Without this, angles around the old hard threshold made the player flicker.
+    private static final long ORIENTATION_SWITCH_DWELL_MS = 220L;
+    private boolean orientationLandscapeStable = false;
+    private boolean orientationCandidateLandscape = false;
+    private long orientationCandidateSince = 0L;
 
     @Override // android.app.Activity
     protected void onCreate(Bundle savedInstanceState) {
@@ -1255,6 +1262,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.playerPromptLandscape = false;
             this.playerPhysicalLandscape = false;
             this.lastKnownOrientationDegrees = -1;
+            resetOrientationLandscapeState();
             int startOrientation = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
             if (getRequestedOrientation() != startOrientation) {
                 setRequestedOrientation(startOrientation);
@@ -1352,6 +1360,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptLandscape = false;
         this.playerPhysicalLandscape = false;
         this.lastKnownOrientationDegrees = -1;
+        resetOrientationLandscapeState();
         this.playerOpening = false;
         configurePip(false);
         ImmersiveFeedView.Handoff handback = null;
@@ -1437,6 +1446,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerLandscapeSuppressed = false;
         this.playerPromptLandscape = false;
         this.playerPhysicalLandscape = false;
+        resetOrientationLandscapeState();
         if (this.overlay != null) {
             this.overlay.setRotatePromptVisible(false);
         }
@@ -1480,8 +1490,39 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
     }
 
-    private boolean isLandscapeDegrees(int orientation) {
-        return (orientation >= 45 && orientation < 135) || (orientation >= 225 && orientation < 315);
+    private void resetOrientationLandscapeState() {
+        this.orientationLandscapeStable = false;
+        this.orientationCandidateLandscape = false;
+        this.orientationCandidateSince = 0L;
+    }
+
+    /**
+     * Sensor angle -> stable landscape/portrait state with a wide hysteresis band.
+     * Landscape is entered only inside 60..120 / 240..300 degrees, portrait is
+     * restored only inside 0..35 / 145..215 / 325..360, and ambiguous angles keep
+     * the current state. A state change must also persist for a short dwell time.
+     */
+    private boolean updateOrientationLandscapeStable(int orientation) {
+        boolean landscapeBand = (orientation >= 60 && orientation <= 120)
+            || (orientation >= 240 && orientation <= 300);
+        boolean portraitBand = orientation <= 35 || orientation >= 325
+            || (orientation >= 145 && orientation <= 215);
+        boolean desired = this.orientationLandscapeStable;
+        if (landscapeBand) desired = true;
+        else if (portraitBand) desired = false;
+        long now = SystemClock.elapsedRealtime();
+        if (desired != this.orientationLandscapeStable) {
+            if (this.orientationCandidateSince == 0L || this.orientationCandidateLandscape != desired) {
+                this.orientationCandidateLandscape = desired;
+                this.orientationCandidateSince = now;
+            } else if (now - this.orientationCandidateSince >= ORIENTATION_SWITCH_DWELL_MS) {
+                this.orientationLandscapeStable = desired;
+                this.orientationCandidateSince = 0L;
+            }
+        } else {
+            this.orientationCandidateSince = 0L;
+        }
+        return this.orientationLandscapeStable;
     }
 
     /** True while the fullscreen player is still the topmost layer (page overlays may sit below it). */
@@ -1605,7 +1646,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             // Reverse portrait is never requested. Douyin feed may rotate to
             // landscape through the orientation listener, all other pages stay portrait.
             int target = feedRotatable && lastKnownOrientationDegrees >= 0
-                && isLandscapeDegrees(lastKnownOrientationDegrees)
+                && orientationLandscapeStable
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
             if (target == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
@@ -1634,9 +1675,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                         return;
                     }
                     MainActivity.this.lastKnownOrientationDegrees = orientation;
+                    boolean landscape = MainActivity.this.updateOrientationLandscapeStable(orientation);
                     if (MainActivity.this.overlay == null) {
                         if (!MainActivity.this.isDouyinFeedRotatable()) return;
-                        int target = isLandscapeDegrees(orientation)
+                        int target = landscape
                             ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
                         if (MainActivity.this.getRequestedOrientation() != target) {
@@ -1645,8 +1687,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                         return;
                     }
                     boolean popupMode = PlaybackOrientation.mode(MainActivity.this) == PlaybackOrientation.POPUP;
-                    boolean landscape = isLandscapeDegrees(orientation);
-                    boolean uprightPortrait = orientation < 45 || orientation >= 315;
+                    boolean uprightPortrait = orientation < 35 || orientation >= 325;
                     if (popupMode) {
                         if (MainActivity.this.playerPromptLandscape) {
                             // Landscape was entered by tapping the POPUP prompt; when the
@@ -1732,7 +1773,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             // FREE mode: landscape only when physically sideways; upside-down
             // portrait (135..225) maps to normal portrait, never reverse portrait.
             target = this.lastKnownOrientationDegrees >= 0
-                && isLandscapeDegrees(this.lastKnownOrientationDegrees)
+                && this.orientationLandscapeStable
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         }
@@ -2969,6 +3010,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptLandscape = false;
         this.playerPhysicalLandscape = false;
         this.lastKnownOrientationDegrees = -1;
+        resetOrientationLandscapeState();
         try {
             setRequestedOrientation(1);
         } catch (Throwable ignored) {
