@@ -42,7 +42,7 @@ final class SearchView extends FrameLayout {
     private static final int MODE_SUGGEST = 1;
     private static final int MODE_RESULTS = 2;
 
-    private static final String[] LANDING_LABELS = {"搜索", "热搜"};
+    private static final String[] LANDING_LABELS = {"热搜", "搜索"};
     private static final String[] FILTER_KEYS = {"all", "video", "user", "bangumi", "film", "live"};
     private static final String[] FILTER_LABELS = {"全部", "视频", "用户", "番剧", "影视", "直播"};
 
@@ -90,7 +90,7 @@ final class SearchView extends FrameLayout {
     private boolean hotLoading;
 
     private int mode = MODE_LANDING;
-    private int landingTab = 1;
+    private int landingTab = 0;
     private int filterIndex = 0;
     private String activeTerm = "";
     private String activeFilter = "all";
@@ -424,7 +424,7 @@ final class SearchView extends FrameLayout {
         this.suggestionList.scrollToPosition(0);
         this.history.clear();
         this.history.addAll(SearchHistoryStore.load(this.context));
-        this.landingTab = 1;
+        this.landingTab = 0;
         showLanding();
     }
 
@@ -437,7 +437,7 @@ final class SearchView extends FrameLayout {
 
     private void loadHot() {
         if (this.hotLoaded) {
-            if (this.mode == MODE_LANDING && this.landingTab == 1) renderLanding();
+            if (this.mode == MODE_LANDING && this.landingTab == 0) renderLanding();
             return;
         }
         if (this.hotLoading) return;
@@ -466,7 +466,7 @@ final class SearchView extends FrameLayout {
                             hotAttempts = 0;
                             hot.clear();
                             hot.addAll(values);
-                            if (mode == MODE_LANDING && landingTab == 1
+                            if (mode == MODE_LANDING && landingTab == 0
                                 && field.getText().toString().trim().isEmpty()) {
                                 renderLanding();
                             }
@@ -481,7 +481,7 @@ final class SearchView extends FrameLayout {
                                     loadHot();
                                 }
                             }, 1200L * hotAttempts);
-                        } else if (mode == MODE_LANDING && landingTab == 1 && hot.isEmpty()) {
+                        } else if (mode == MODE_LANDING && landingTab == 0 && hot.isEmpty()) {
                             status.setText("热搜加载失败，下拉重试或直接输入关键词");
                             status.setVisibility(VISIBLE);
                         }
@@ -503,7 +503,7 @@ final class SearchView extends FrameLayout {
 
     private void renderLanding() {
         if (this.mode != MODE_LANDING) return;
-        if (this.landingTab == 0) {
+        if (this.landingTab == 1) {
             this.history.clear();
             this.history.addAll(SearchHistoryStore.load(this.context));
             this.suggestionList.setAdapter(this.historyAdapter);
