@@ -42,7 +42,7 @@ final class SearchView extends FrameLayout {
     private static final int MODE_SUGGEST = 1;
     private static final int MODE_RESULTS = 2;
 
-    private static final String[] LANDING_LABELS = {"搜索记录", "热搜"};
+    private static final String[] LANDING_LABELS = {"搜索", "热搜"};
     private static final String[] FILTER_KEYS = {"all", "video", "user", "bangumi", "film", "live"};
     private static final String[] FILTER_LABELS = {"全部", "视频", "用户", "番剧", "影视", "直播"};
 
@@ -424,7 +424,7 @@ final class SearchView extends FrameLayout {
         this.suggestionList.scrollToPosition(0);
         this.history.clear();
         this.history.addAll(SearchHistoryStore.load(this.context));
-        this.landingTab = this.history.isEmpty() ? 1 : 0;
+        this.landingTab = 1;
         showLanding();
     }
 
