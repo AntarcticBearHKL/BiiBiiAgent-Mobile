@@ -1990,6 +1990,7 @@ final class CommentsPanelView extends FrameLayout {
                         holder.target = target;
                         Glide.with(image)
                                 .load(ImageGlideModule.imageHost((String) items.get(position)))
+                                .override(targetW, targetH)
                                 .format(com.bumptech.glide.load.DecodeFormat.PREFER_ARGB_8888)
                                 .disallowHardwareConfig()
                                 .dontAnimate()

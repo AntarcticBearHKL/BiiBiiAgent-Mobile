@@ -38,6 +38,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.CircleCrop;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1362,7 +1363,8 @@ final class ImmersiveFeedView extends FrameLayout {
         for (int i = start; i < Math.min(this.items.size(), start + count); i++) {
             final VideoItem item = this.items.get(i);
             if (!item.pic.isEmpty()) {
-                Glide.with(this).load(item.pic).preload();
+                Glide.with(this).downloadOnly().load(item.pic)
+                        .diskCacheStrategy(DiskCacheStrategy.DATA).preload();
             }
             final String key = prefetchKey(item);
             if (!item.bvid.isEmpty() && !this.preloads.containsKey(key) && !this.queuedPreloads.contains(key) && !this.preloadInFlightKeys.contains(key)) {
@@ -2406,7 +2408,16 @@ final class ImmersiveFeedView extends FrameLayout {
                 this.backdrop.setVisibility(0);
                 this.backdropScrim.setVisibility(0);
                 if (!item.pic.isEmpty()) {
-                    Glide.with(this).load(item.pic).fitCenter().into(this.cover);
+                    int coverW = Math.max(1, getResources().getDisplayMetrics().widthPixels);
+                    int coverH = Math.max(1, getResources().getDisplayMetrics().heightPixels);
+                    // Full-screen covers must be downsampled to the screen size. A
+                    // vertical cover can be thousands of pixels tall; decoding it at
+                    // source size produces a 175MB+ bitmap that RecordingCanvas
+                    // refuses to draw and crashes the main thread.
+                    Glide.with(this).load(item.pic)
+                            .override(coverW, coverH)
+                            .fitCenter()
+                            .into(this.cover);
                     int bw = 72;
                     int bh = Math.max(32, Math.min(220,
                         Math.round(bw * (float) getResources().getDisplayMetrics().heightPixels

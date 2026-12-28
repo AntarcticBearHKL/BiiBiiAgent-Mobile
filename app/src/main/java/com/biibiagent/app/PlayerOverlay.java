@@ -55,6 +55,7 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.upstream.CmcdConfiguration;
 import androidx.media3.ui.DefaultTimeBar;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -5567,7 +5568,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         for (int i = 0; i < videos.size(); i++) {
             VideoItem video = (VideoItem) videos.get(i);
             if (video.pic != null && !video.pic.isEmpty()) {
-                Glide.with(this).load(video.pic).preload();
+                // Only warm the disk cache; decoding the cover at source size here
+                // allocates the full original bitmap (huge for tall covers).
+                Glide.with(this).downloadOnly().load(video.pic)
+                        .diskCacheStrategy(DiskCacheStrategy.DATA).preload();
             }
             if (i < 4) {
                 this.extras.prefetchPlay(video, NativeTheme.quality(getContext()));
