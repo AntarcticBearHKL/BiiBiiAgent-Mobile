@@ -1090,6 +1090,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     @Override // com.biibiagent.app.FeedView.Host
+    public void onOpenLink(String url, String title) {
+        openLink(url, title);
+    }
+
+    @Override // com.biibiagent.app.FeedView.Host
     public void onToolbarHidden(boolean hidden) {
         setBottomBarHidden(hidden);
     }

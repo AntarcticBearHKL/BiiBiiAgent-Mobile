@@ -1,0 +1,229 @@
+package com.biibiagent.app;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Bottom drawer used by the search page. It mirrors the shared frosted bottom
+ * drawer's peek (rounded top, grip bar, sliding selected pill) and lets the
+ * caller swap the option set: 搜索记录 / 热搜 while browsing, then the official
+ * result filters (全部 / 视频 / 用户 / …) once a query has been submitted.
+ */
+final class SearchDrawerView extends FrameLayout {
+    interface Listener {
+        void onSelect(int index);
+    }
+
+    private final Context context;
+    private final FrameLayout sheet;
+    private final FrostedBackdropView blur;
+    private final FrameLayout rowHost;
+    private final LinearLayout row;
+    private final View pill;
+    private final GradientDrawable pillDrawable;
+    private final List<TextView> buttons = new ArrayList<>();
+    private final int navInset;
+    private String[] labels = new String[0];
+    private String currentKey = "";
+    private int selected = -1;
+    private Listener listener;
+
+    SearchDrawerView(Context context) {
+        super(context);
+        this.context = context;
+        this.navInset = navBarHeight(context);
+        setClickable(false);
+        setClipChildren(false);
+        setClipToPadding(false);
+
+        this.sheet = new FrameLayout(context);
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(NativeTheme.drawerSheet(context));
+        float radius = dp(18.0f);
+        sheetBg.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        sheetBg.setStroke(Math.max(1, dp(0.5f)), NativeTheme.hairline(context));
+        this.sheet.setBackground(sheetBg);
+        this.sheet.setClipToOutline(true);
+        this.sheet.setClipChildren(true);
+        this.sheet.setClipToPadding(true);
+        this.sheet.setClickable(true);
+
+        this.blur = new FrostedBackdropView(context);
+        this.blur.setClickable(false);
+        this.blur.setFocusable(false);
+        this.blur.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        this.blur.setBlurRadiusDp(NativeTheme.DRAWER_BLUR_DP);
+        this.blur.setFrameIntervalMs(90L);
+        this.blur.setGpuBlurEnabled(false);
+        this.blur.setFadeBottom(false);
+        this.blur.setTint(NativeTheme.drawerTint(context, NativeTheme.isDark(context)));
+        this.sheet.addView(this.blur, new FrameLayout.LayoutParams(-1, -1));
+
+        View grip = new View(context);
+        grip.setBackground(NativeTheme.rounded(NativeTheme.isDark(context) ? 0x40FFFFFF : 0x2E111827, dp(2.0f)));
+        FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(dp(64.0f), dp(4.5f), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        gripLp.topMargin = dp(8.0f);
+        this.sheet.addView(grip, gripLp);
+
+        this.rowHost = new FrameLayout(context);
+        FrameLayout.LayoutParams hostLp = new FrameLayout.LayoutParams(-1, dp(58.0f), Gravity.BOTTOM);
+        hostLp.bottomMargin = this.navInset;
+        this.sheet.addView(this.rowHost, hostLp);
+
+        this.pill = new View(context);
+        this.pillDrawable = new GradientDrawable();
+        this.pillDrawable.setCornerRadius(dp(11.0f));
+        this.pillDrawable.setColor(NativeTheme.tabPill(context, NativeTheme.isDark(context)));
+        this.pill.setBackground(this.pillDrawable);
+        this.rowHost.addView(this.pill, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.START));
+
+        this.row = new LinearLayout(context);
+        this.row.setOrientation(LinearLayout.HORIZONTAL);
+        this.row.setGravity(Gravity.CENTER_VERTICAL);
+        this.row.setPadding(dp(6.0f), dp(5.0f), dp(6.0f), dp(5.0f));
+        this.rowHost.addView(this.row, new FrameLayout.LayoutParams(-1, -1));
+
+        int height = dp(28.0f) + dp(58.0f) + this.navInset;
+        addView(this.sheet, new FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM));
+        int bottomPad = dp(118.0f) + this.navInset;
+        // Inset is consumed by the sheet; keep the reserved scroll padding in dp.
+        setPadding(0, 0, 0, 0);
+    }
+
+    int peekHeight() {
+        return dp(28.0f) + dp(58.0f) + this.navInset;
+    }
+
+    void setBackdropSource(View view) {
+        this.blur.setSource(view);
+    }
+
+    void setListener(Listener value) {
+        this.listener = value;
+    }
+
+    void setTabs(String[] values, int selectedIndex) {
+        if (values == null) values = new String[0];
+        String key = TextUtils.join("|", values);
+        if (key.equals(this.currentKey) && this.buttons.size() == values.length) {
+            setSelected(selectedIndex, true);
+            return;
+        }
+        this.currentKey = key;
+        this.labels = values.clone();
+        this.selected = selectedIndex;
+        this.row.removeAllViews();
+        this.buttons.clear();
+        boolean dark = NativeTheme.isDark(context);
+        for (int i = 0; i < values.length; i += 1) {
+            final int index = i;
+            TextView button = new TextView(context);
+            button.setText(values[i]);
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, values[i].length() > 2 ? 13.0f : 13.5f);
+            button.setGravity(Gravity.CENTER);
+            button.setSingleLine(true);
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            button.setIncludeFontPadding(false);
+            button.setBackground(null);
+            button.setClickable(true);
+            button.setFocusable(true);
+            button.setContentDescription(values[i]);
+            button.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.tap(v);
+                    if (listener != null) listener.onSelect(index);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46.0f), 1.0f);
+            lp.leftMargin = dp(3.0f);
+            lp.rightMargin = dp(3.0f);
+            this.row.addView(button, lp);
+            this.buttons.add(button);
+        }
+        updateButtonStyles();
+        this.row.post(new Runnable() {
+            @Override
+            public void run() {
+                positionPill(false);
+            }
+        });
+    }
+
+    void setSelected(int index, boolean animate) {
+        if (index < 0 || index >= this.buttons.size()) return;
+        boolean changed = this.selected != index;
+        this.selected = index;
+        updateButtonStyles();
+        positionPill(animate && changed);
+    }
+
+    private void updateButtonStyles() {
+        boolean dark = NativeTheme.isDark(context);
+        for (int i = 0; i < this.buttons.size(); i += 1) {
+            TextView button = this.buttons.get(i);
+            boolean on = i == this.selected;
+            button.setSelected(on);
+            button.setTypeface(on ? NativeTheme.titleTypeface() : NativeTheme.bodyTypeface());
+            button.setTextColor(on
+                ? NativeTheme.tabSelected(context)
+                : NativeTheme.tabUnselected(context, dark));
+            button.setAlpha(on ? 1.0f : 0.82f);
+        }
+    }
+
+    private void positionPill(boolean animate) {
+        if (this.selected < 0 || this.selected >= this.buttons.size() || this.rowHost == null) return;
+        final TextView button = this.buttons.get(this.selected);
+        if (button.getWidth() <= 0 || button.getHeight() <= 0) {
+            this.rowHost.post(new Runnable() {
+                @Override
+                public void run() {
+                    positionPill(false);
+                }
+            });
+            return;
+        }
+        float targetX = this.row.getLeft() + button.getLeft();
+        float targetY = this.row.getTop() + button.getTop();
+        FrameLayout.LayoutParams lp = this.pill.getLayoutParams() instanceof FrameLayout.LayoutParams
+            ? (FrameLayout.LayoutParams) this.pill.getLayoutParams()
+            : new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.START);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = 0;
+        lp.topMargin = 0;
+        if (lp.width != button.getWidth() || lp.height != button.getHeight()) {
+            lp.width = button.getWidth();
+            lp.height = button.getHeight();
+            this.pill.setLayoutParams(lp);
+        }
+        this.pill.animate().cancel();
+        if (!animate) {
+            this.pill.setTranslationX(targetX);
+            this.pill.setTranslationY(targetY);
+        } else {
+            this.pill.animate().translationX(targetX).translationY(targetY)
+                .setDuration(220L).setInterpolator(DrawerMotion.easeOut()).start();
+        }
+    }
+
+    private int dp(float value) {
+        return NativeTheme.dp(context, value);
+    }
+
+    private static int navBarHeight(Context context) {
+        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24.0f);
+    }
+}

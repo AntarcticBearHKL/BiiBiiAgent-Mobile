@@ -158,6 +158,8 @@ final class FeedView extends FrameLayout {
 
         void onOpenProfile(long j);
 
+        void onOpenLink(String url, String title);
+
         void onSearchVisibility(boolean z);
 
         void onToolbarHidden(boolean z);
@@ -1505,6 +1507,16 @@ final class FeedView extends FrameLayout {
             @Override // com.biibiagent.app.SearchView.OnOpen
             public final void open(VideoItem videoItem) {
                 this.f$0.lambda$ensureSearch$11(videoItem);
+            }
+        }, new SearchView.OnOpenUser() {
+            @Override
+            public void open(long mid) {
+                host.onOpenProfile(mid);
+            }
+        }, new SearchView.OnOpenLink() {
+            @Override
+            public void open(String url, String title) {
+                host.onOpenLink(url, title);
             }
         }, new Runnable() {
         final FeedView f$0 = FeedView.this; // from class: com.biibiagent.app.FeedView$$ExternalSyntheticLambda11

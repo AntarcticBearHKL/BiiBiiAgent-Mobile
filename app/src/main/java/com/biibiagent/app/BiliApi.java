@@ -676,30 +676,217 @@ final class BiliApi {
     }
 
     JSONObject search(String keyword, int page) {
-        JSONObject out = new JSONObject();
+        return search(keyword, page, "video");
+    }
+
+    JSONObject search(String keyword, int page, String filter) {
+        String kind = filter == null ? "video" : filter;
         try {
-            String q = URLEncoder.encode(keyword == null ? "" : keyword, Key.STRING_CHARSET_NAME);
-            int pn = Math.max(1, page);
-            String raw = this.cookies.request("https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=" + q + "&page=" + pn, null, null);
-            JSONObject data = new JSONObject(raw).optJSONObject("data");
-            JSONArray list = data != null ? data.optJSONArray("result") : null;
-            JSONArray items = new JSONArray();
-            if (list != null) {
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject item = list.optJSONObject(i);
-                    if (item != null && MimeTypes.BASE_TYPE_VIDEO.equals(item.optString("type", MimeTypes.BASE_TYPE_VIDEO))) {
-                        items.put(video(item, true));
-                    }
-                }
-            }
-            out.put("ok", true);
-            out.put("items", items);
-            out.put("page", pn);
-            return out;
+            if ("all".equals(kind)) return searchAll(keyword, page);
+            if ("user".equals(kind)) return searchTyped(keyword, page, "bili_user", "user");
+            if ("bangumi".equals(kind)) return searchTyped(keyword, page, "media_bangumi", "bangumi");
+            if ("film".equals(kind)) return searchTyped(keyword, page, "media_ft", "film");
+            if ("live".equals(kind)) return searchTyped(keyword, page, "live", "live");
+            return searchTyped(keyword, page, "video", "video");
         } catch (Throwable error) {
-            Log.w(TAG, "search failed", error);
+            Log.w(TAG, "search failed kind=" + kind, error);
             return error(error);
         }
+    }
+
+    private JSONObject searchAll(String keyword, int page) throws Exception {
+        JSONArray merged = new JSONArray();
+        boolean anyOk = false;
+        Throwable lastError = null;
+        String[] kinds = {"video", "user", "bangumi", "film", "live"};
+        for (int k = 0; k < kinds.length; k += 1) {
+            String kind = kinds[k];
+            try {
+                JSONObject part = searchTyped(keyword, kind.equals("video") ? page : 1,
+                    searchTypeFor(kind), kind);
+                anyOk = true;
+                JSONArray items = part.optJSONArray("items");
+                if (items == null) continue;
+                int limit = kind.equals("video") ? items.length() : Math.min(3, items.length());
+                for (int i = 0; i < limit; i += 1) {
+                    JSONObject row = items.optJSONObject(i);
+                    if (row != null) merged.put(row);
+                }
+            } catch (Throwable error) {
+                lastError = error;
+            }
+        }
+        if (!anyOk && lastError != null) {
+            if (lastError instanceof Exception) throw (Exception) lastError;
+            throw new IOException(String.valueOf(lastError));
+        }
+        JSONObject out = new JSONObject();
+        out.put("ok", true);
+        out.put("items", merged);
+        out.put("page", Math.max(1, page));
+        out.put("numPages", 0);
+        out.put("numResults", merged.length());
+        return out;
+    }
+
+    private static String searchTypeFor(String kind) {
+        if ("user".equals(kind)) return "bili_user";
+        if ("bangumi".equals(kind)) return "media_bangumi";
+        if ("film".equals(kind)) return "media_ft";
+        if ("live".equals(kind)) return "live";
+        return "video";
+    }
+
+    private JSONObject searchTyped(String keyword, int page, String searchType, String kind)
+        throws Exception {
+        String term = keyword == null ? "" : keyword;
+        int pn = Math.max(1, page);
+        TreeMap<String, String> params = new TreeMap<>();
+        params.put("search_type", searchType);
+        params.put("keyword", term);
+        params.put("page", String.valueOf(pn));
+        String key = wbiKey();
+        String url = (key == null || key.isEmpty())
+            ? "https://api.bilibili.com/x/web-interface/search/type?" + WbiSigner.query(params)
+            : "https://api.bilibili.com/x/web-interface/wbi/search/type?" + WbiSigner.sign(params, key);
+        Map<String, String> headers = null;
+        if ("media_bangumi".equals(searchType) || "media_ft".equals(searchType)
+            || "live".equals(searchType)) {
+            headers = new HashMap<>();
+            headers.put("Referer", "https://search.bilibili.com/");
+        }
+        JSONObject root;
+        try {
+            root = new JSONObject(this.cookies.request(url, headers, null));
+        } catch (Throwable firstError) {
+            String fallback = "https://api.bilibili.com/x/web-interface/search/type?"
+                + WbiSigner.query(params);
+            root = new JSONObject(this.cookies.request(fallback, headers, null));
+        }
+        int code = root.optInt("code", -1);
+        if (code != 0) {
+            String fallback = "https://api.bilibili.com/x/web-interface/search/type?"
+                + WbiSigner.query(params);
+            root = new JSONObject(this.cookies.request(fallback, headers, null));
+            code = root.optInt("code", -1);
+            if (code != 0) {
+                throw new IOException(root.optString("message", "搜索失败（code=" + code + "）"));
+            }
+        }
+        JSONObject data = root.optJSONObject("data");
+        if (data == null) data = new JSONObject();
+        String voucher = data.optString("v_voucher", "");
+        if (voucher != null && !voucher.trim().isEmpty()) {
+            throw new IOException("搜索被 B站 风控拦截，请稍后重试（或登录后再搜）");
+        }
+        JSONArray items = new JSONArray();
+        if ("user".equals(kind)) {
+            JSONArray list = data.optJSONArray("result");
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject item = list.optJSONObject(i);
+                    if (item == null) continue;
+                    JSONObject row = new JSONObject();
+                    row.put("kind", "user");
+                    row.put("mid", item.optLong("mid", 0L));
+                    row.put("title", strip(item.optString("uname", "")));
+                    row.put("cover", https(item.optString("upic", "")));
+                    long fans = item.optLong("fans", 0L);
+                    long videos = item.optLong("videos", 0L);
+                    row.put("fans", fans);
+                    row.put("videos", videos);
+                    row.put("meta", count(fans) + " 粉丝 · " + count(videos) + " 投稿");
+                    row.put("desc", strip(item.optString("usign", "")));
+                    items.put(row);
+                }
+            }
+        } else if ("bangumi".equals(kind) || "film".equals(kind)) {
+            JSONArray list = data.optJSONArray("result");
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject item = list.optJSONObject(i);
+                    if (item == null) continue;
+                    JSONObject row = new JSONObject();
+                    row.put("kind", kind);
+                    row.put("season_id", item.optLong("season_id", 0L));
+                    row.put("media_id", item.optLong("media_id", 0L));
+                    row.put("title", strip(item.optString("title", "")));
+                    row.put("cover", https(item.optString("cover", item.optString("pic", ""))));
+                    JSONObject scoreObj = item.optJSONObject("media_score");
+                    double score = scoreObj == null ? 0.0d : scoreObj.optDouble("score", 0.0d);
+                    String scoreText = score > 0.0d
+                        ? String.format(Locale.CHINA, "%.1f", score) : "";
+                    String typeName = strip(item.optString("season_type_name", ""));
+                    String indexShow = strip(item.optString("index_show", ""));
+                    row.put("meta", joinSearchMeta(typeName, indexShow, scoreText));
+                    String styles = strip(item.optString("styles", ""));
+                    String areas = strip(item.optString("areas", ""));
+                    row.put("desc", joinSearchMeta(styles, areas));
+                    items.put(row);
+                }
+            }
+        } else if ("live".equals(kind)) {
+            JSONObject result = data.optJSONObject("result");
+            JSONArray list = result == null ? null : result.optJSONArray("live_room");
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject item = list.optJSONObject(i);
+                    if (item == null) continue;
+                    JSONObject row = new JSONObject();
+                    row.put("kind", "live");
+                    row.put("room_id", item.optLong("roomid", item.optLong("room_id", 0L)));
+                    row.put("uid", item.optLong("uid", 0L));
+                    row.put("title", strip(item.optString("title", "")));
+                    row.put("uname", strip(item.optString("uname", "")));
+                    row.put("cover", https(item.optString("cover", "")));
+                    row.put("online", item.optLong("online", 0L));
+                    String tag = strip(item.optString("tag_name", ""));
+                    String cate = strip(item.optString("cate_name", ""));
+                    String area = tag.isEmpty() ? cate : tag;
+                    row.put("area", area);
+                    String owner = strip(item.optString("uname", ""));
+                    row.put("meta", joinSearchMeta(owner,
+                        count(item.optLong("online", 0L)) + " 人气", area));
+                    row.put("desc", area);
+                    items.put(row);
+                }
+            }
+        } else {
+            JSONArray list = data.optJSONArray("result");
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject item = list.optJSONObject(i);
+                    if (item == null) continue;
+                    if (!MimeTypes.BASE_TYPE_VIDEO.equals(item.optString("type", MimeTypes.BASE_TYPE_VIDEO))) {
+                        continue;
+                    }
+                    JSONObject row = video(item, true);
+                    row.put("kind", "video");
+                    items.put(row);
+                }
+            }
+        }
+        JSONObject out = new JSONObject();
+        out.put("ok", true);
+        out.put("items", items);
+        out.put("page", data.optInt("page", pn));
+        out.put("numPages", data.optInt("numPages", 0));
+        out.put("numResults", data.optLong("numResults", items.length()));
+        return out;
+    }
+
+    private static String joinSearchMeta(String... parts) {
+        StringBuilder out = new StringBuilder();
+        if (parts != null) {
+            for (String part : parts) {
+                if (part == null) continue;
+                String trimmed = part.trim();
+                if (trimmed.isEmpty()) continue;
+                if (out.length() > 0) out.append(" · ");
+                out.append(trimmed);
+            }
+        }
+        return out.toString();
     }
 
     JSONObject searchHot() {

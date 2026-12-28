@@ -1,11 +1,17 @@
 package com.biibiagent.app;
 
 import android.content.Context;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,149 +32,218 @@ import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/* JADX INFO: loaded from: classes3.dex */
+/**
+ * Full-page search. The bottom drawer switches between 搜索记录 / 热搜 on the
+ * landing page and between the official result filters once a query has been
+ * submitted (全部 / 视频 / 用户 / 番剧 / 影视 / 直播).
+ */
 final class SearchView extends FrameLayout {
-    private final ResultAdapter adapter;
-    private final BiliApi api;
-    private final FrameLayout contentHost;
-    private final Context context;
-    private final ImageView clear;
-    private final EditText field;
-    private final FrostedBackdropView headerBlur;
-    private final View headerTint;
-    private final List<String> hot;
-    private int hotAttempts;
-    private boolean hotLoaded;
-    private boolean hotLoading;
-    private final RecyclerView list;
-    private final Handler main;
-    private int mode;
-    private final Runnable onClose;
-    private final OnOpen onOpen;
-    private final ExecutorService pool;
-    private final TextView status;
-    private final Runnable suggestRunnable;
-    private final SuggestionAdapter suggestionAdapter;
-    private final RecyclerView suggestionList;
-    private int token;
-    private final FrameLayout top;
-    private int topInset;
-    private final Runnable focusRunnable = new Runnable() {
-        @Override
-        public void run() {
-            SearchView.this.lambda$focus$3();
-        }
-    };
+    private static final int MODE_LANDING = 0;
+    private static final int MODE_SUGGEST = 1;
+    private static final int MODE_RESULTS = 2;
+
+    private static final String[] LANDING_LABELS = {"搜索记录", "热搜"};
+    private static final String[] FILTER_KEYS = {"all", "video", "user", "bangumi", "film", "live"};
+    private static final String[] FILTER_LABELS = {"全部", "视频", "用户", "番剧", "影视", "直播"};
 
     interface OnOpen {
         void open(VideoItem videoItem);
     }
 
-    SearchView(Context context, BiliApi api, OnOpen onOpen, Runnable onClose) {
+    interface OnOpenUser {
+        void open(long mid);
+    }
+
+    interface OnOpenLink {
+        void open(String url, String title);
+    }
+
+    private final Context context;
+    private final BiliApi api;
+    private final OnOpen onOpen;
+    private final OnOpenUser onOpenUser;
+    private final OnOpenLink onOpenLink;
+    private final Runnable onClose;
+    private final ExecutorService pool = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private final FrameLayout top;
+    private final FrameLayout searchGlass;
+    private final EditText field;
+    private final ImageView clear;
+    private final TextView status;
+    private final FrameLayout contentHost;
+    private final RecyclerView list;
+    private final RecyclerView suggestionList;
+    private final FrostedBackdropView headerBlur;
+    private final View headerTint;
+    private final SearchDrawerView drawer;
+
+    private final ResultAdapter resultAdapter = new ResultAdapter();
+    private final SuggestionAdapter suggestionAdapter;
+    private final HistoryAdapter historyAdapter;
+
+    private final List<String> hot = new ArrayList<>();
+    private final List<String> history = new ArrayList<>();
+    private int hotAttempts;
+    private boolean hotLoaded;
+    private boolean hotLoading;
+
+    private int mode = MODE_LANDING;
+    private int landingTab = 1;
+    private int filterIndex = 0;
+    private String activeTerm = "";
+    private String activeFilter = "all";
+    private int page = 1;
+    private int numPages = 0;
+    private int token = 0;
+    private boolean loadingMore = false;
+    private int topInset = 0;
+    private int imeBottom = 0;
+
+    private final Runnable suggestRunnable = new Runnable() {
+        @Override
+        public void run() {
+            suggestNow();
+        }
+    };
+    private final Runnable focusRunnable = new Runnable() {
+        @Override
+        public void run() {
+            showKeyboard();
+        }
+    };
+
+    SearchView(Context context, BiliApi api, OnOpen onOpen, OnOpenUser onOpenUser,
+               OnOpenLink onOpenLink, Runnable onClose) {
         super(context);
-        this.topInset = 0;
-        this.pool = Executors.newSingleThreadExecutor();
-        this.main = new Handler(Looper.getMainLooper());
-        this.suggestRunnable = new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda0
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.suggestNow();
-            }
-        };
-        this.hot = new ArrayList();
-        this.hotAttempts = 0;
-        this.hotLoaded = false;
-        this.hotLoading = false;
-        this.mode = 0;
-        this.token = 0;
         this.context = context;
         this.api = api;
         this.onOpen = onOpen;
+        this.onOpenUser = onOpenUser;
+        this.onOpenLink = onOpenLink;
         this.onClose = onClose;
         setBackgroundColor(NativeTheme.background(context));
         setClickable(true);
+
         this.topInset = statusBarHeight(context);
         this.top = new FrameLayout(context);
-        this.top.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 10.0f), 0);
-        addView(this.top, new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 72.0f)));
-        FrameLayout searchGlass = new FrameLayout(context);
-        searchGlass.setBackground(NativeTheme.rounded(NativeTheme.surface(context), NativeTheme.dp(context, 10.0f)));
-        FrameLayout.LayoutParams glassParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 60.0f));
-        this.top.addView(searchGlass, glassParams);
+        this.top.setPadding(dp(10), this.topInset + dp(6), dp(10), 0);
+        addView(this.top, new FrameLayout.LayoutParams(-1, this.topInset + dp(72)));
+
+        this.searchGlass = new FrameLayout(context);
+        this.searchGlass.setBackground(NativeTheme.rounded(NativeTheme.surface(context), dp(10)));
+        this.top.addView(this.searchGlass, new FrameLayout.LayoutParams(-1, dp(60)));
+
         ImageView magnifier = new ImageView(context);
         magnifier.setImageResource(R.drawable.ic_nav_search);
         magnifier.setColorFilter(NativeTheme.tertiary(context));
-        FrameLayout.LayoutParams magParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 22.0f), NativeTheme.dp(context, 22.0f));
-        magParams.gravity = 8388627;
-        magParams.leftMargin = NativeTheme.dp(context, 16.0f);
-        searchGlass.addView(magnifier, magParams);
+        FrameLayout.LayoutParams magParams = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER_VERTICAL | Gravity.START);
+        magParams.leftMargin = dp(16);
+        this.searchGlass.addView(magnifier, magParams);
+
         this.field = new EditText(context);
         this.field.setSingleLine(true);
         this.field.setHint("搜索视频 / UP");
         this.field.setTextColor(NativeTheme.foreground(context));
         this.field.setHintTextColor(NativeTheme.tertiary(context));
-        this.field.setTextSize(2, 16.0f);
+        this.field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.0f);
         this.field.setTypeface(NativeTheme.bodyTypeface());
         this.field.setImeOptions(3);
-        this.field.setPadding(NativeTheme.dp(context, 46.0f), 0, NativeTheme.dp(context, 52.0f), 0);
+        this.field.setPadding(dp(46), 0, dp(52), 0);
         this.field.setBackgroundColor(0);
-        searchGlass.addView(this.field, new FrameLayout.LayoutParams(-1, -1));
+        this.searchGlass.addView(this.field, new FrameLayout.LayoutParams(-1, -1));
+
         this.clear = new ImageView(context);
         this.clear.setImageResource(R.drawable.ic_input_clear);
         this.clear.setColorFilter(NativeTheme.secondary(context));
         this.clear.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        this.clear.setPadding(NativeTheme.dp(context, 11.0f), NativeTheme.dp(context, 11.0f),
-                NativeTheme.dp(context, 11.0f), NativeTheme.dp(context, 11.0f));
+        this.clear.setPadding(dp(11), dp(11), dp(11), dp(11));
         this.clear.setBackgroundColor(0);
-        this.clear.setContentDescription("清空搜索");
+        this.clear.setContentDescription("清除搜索内容");
         this.clear.setClickable(true);
-        this.clear.setOnClickListener(new View.OnClickListener() {
-            @Override // android.view.View.OnClickListener
+        this.clear.setOnClickListener(new OnClickListener() {
+            @Override
             public void onClick(View view) {
-                SearchView.this.clearSearchText();
+                clearSearchText();
             }
         });
-        FrameLayout.LayoutParams clearParams = new FrameLayout.LayoutParams(
-                NativeTheme.dp(context, 40.0f), NativeTheme.dp(context, 40.0f));
-        clearParams.gravity = 8388629;
-        clearParams.rightMargin = NativeTheme.dp(context, 6.0f);
-        searchGlass.addView(this.clear, clearParams);
-        this.status = new TextView(context);
-        this.status.setTextColor(NativeTheme.secondary(context));
-        this.status.setTextSize(2, 11.0f);
-        this.status.setTypeface(NativeTheme.bodyTypeface());
-        this.status.setGravity(17);
-        this.status.setVisibility(8);
-        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-2, -2);
-        statusParams.gravity = 17;
-        addView(this.status, statusParams);
+        FrameLayout.LayoutParams clearParams = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER_VERTICAL | Gravity.END);
+        clearParams.rightMargin = dp(6);
+        this.searchGlass.addView(this.clear, clearParams);
+
         this.list = new RecyclerView(context);
         this.list.setLayoutManager(new LinearLayoutManager(context));
         this.list.setBackgroundColor(0);
         this.list.setClipToPadding(false);
-        this.adapter = new ResultAdapter();
-        this.list.setAdapter(this.adapter);
+        this.list.setAdapter(this.resultAdapter);
+        this.list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                if (dy <= 0 || mode != MODE_RESULTS || loadingMore) return;
+                if (numPages <= page || adapterItemCount() == 0) return;
+                LinearLayoutManager lm = (LinearLayoutManager) recyclerView.getLayoutManager();
+                if (lm != null && lm.findLastVisibleItemPosition() >= adapterItemCount() - 3) {
+                    runSearch(activeTerm, activeFilter, page + 1, true);
+                }
+            }
+        });
+
         this.suggestionList = new RecyclerView(context);
         this.suggestionList.setLayoutManager(new LinearLayoutManager(context));
         this.suggestionList.setBackgroundColor(0);
         this.suggestionList.setClipToPadding(false);
         this.suggestionAdapter = new SuggestionAdapter(context, new SuggestionAdapter.OnPick() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda2
-            @Override // com.biibiagent.app.SearchView.SuggestionAdapter.OnPick
-            public final void pick(String str) {
-                this.f$0.lambda$new$0(str);
+            @Override
+            public void pick(String str) {
+                pickSuggestion(str);
+            }
+        });
+        this.historyAdapter = new HistoryAdapter(context, new HistoryAdapter.OnPick() {
+            @Override
+            public void pick(String str) {
+                pickSuggestion(str);
+            }
+        }, new HistoryAdapter.OnRemove() {
+            @Override
+            public void remove(String str) {
+                history.clear();
+                history.addAll(SearchHistoryStore.remove(context, str));
+                historyAdapter.setItems(history);
+                if (history.isEmpty()) {
+                    status.setText("暂无搜索记录");
+                    status.setVisibility(VISIBLE);
+                }
+            }
+        }, new Runnable() {
+            @Override
+            public void run() {
+                SearchHistoryStore.clear(context);
+                history.clear();
+                historyAdapter.setItems(history);
+                status.setText("暂无搜索记录");
+                status.setVisibility(VISIBLE);
             }
         });
         this.suggestionList.setAdapter(this.suggestionAdapter);
+
         this.contentHost = new FrameLayout(context);
         this.contentHost.setBackgroundColor(NativeTheme.background(context));
         this.contentHost.addView(this.list, new FrameLayout.LayoutParams(-1, -1));
         this.contentHost.addView(this.suggestionList, new FrameLayout.LayoutParams(-1, -1));
         addView(this.contentHost, new FrameLayout.LayoutParams(-1, -1));
+
+        this.status = new TextView(context);
+        this.status.setTextColor(NativeTheme.secondary(context));
+        this.status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.0f);
+        this.status.setTypeface(NativeTheme.bodyTypeface());
+        this.status.setGravity(Gravity.CENTER);
+        this.status.setVisibility(GONE);
+        this.status.setPadding(dp(24), 0, dp(24), 0);
+        addView(this.status, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
         this.headerBlur = new FrostedBackdropView(context);
-        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 72.0f));
-        headerBlurParams.gravity = 48;
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, dp(72), Gravity.TOP);
         addView(this.headerBlur, headerBlurParams);
         this.headerBlur.setSource(this.contentHost);
         this.headerBlur.setFrameIntervalMs(45L);
@@ -176,52 +251,96 @@ final class SearchView extends FrameLayout {
         this.headerBlur.setGpuBlurEnabled(false);
         this.headerBlur.setFadeBottom(false);
         this.headerBlur.setSolidColor(NativeTheme.background(context));
+
         this.headerTint = new View(context);
         this.headerTint.setBackgroundColor(0);
-        FrameLayout.LayoutParams headerTintParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 72.0f));
-        headerTintParams.gravity = 48;
-        addView(this.headerTint, headerTintParams);
+        addView(this.headerTint, new FrameLayout.LayoutParams(-1, dp(72), Gravity.TOP));
+
+        this.drawer = new SearchDrawerView(context);
+        this.drawer.setBackdropSource(this.contentHost);
+        this.drawer.setListener(new SearchDrawerView.Listener() {
+            @Override
+            public void onSelect(int index) {
+                onDrawerSelect(index);
+            }
+        });
+        addView(this.drawer, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));
+
         this.top.bringToFront();
+        this.drawer.bringToFront();
         this.status.bringToFront();
+
         this.field.addTextChangedListener(new TextWatcher() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView.1
-            @Override // android.text.TextWatcher
+            @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
             }
 
-            @Override // android.text.TextWatcher
+            @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                SearchView.this.main.removeCallbacks(SearchView.this.suggestRunnable);
-                SearchView.this.main.postDelayed(SearchView.this.suggestRunnable, 250L);
-                SearchView.this.updateClearState();
+                SearchView.this.main.removeCallbacks(suggestRunnable);
+                String term = s == null ? "" : s.toString().trim();
+                if (term.isEmpty()) {
+                    SearchView.this.token++;
+                    SearchView.this.loadingMore = false;
+                    SearchView.this.showLanding();
+                } else {
+                    if (SearchView.this.mode != MODE_SUGGEST) {
+                        SearchView.this.mode = MODE_SUGGEST;
+                        SearchView.this.loadingMore = false;
+                        SearchView.this.drawer.setVisibility(GONE);
+                        SearchView.this.status.setVisibility(GONE);
+                    }
+                    SearchView.this.main.postDelayed(suggestRunnable, 250L);
+                }
+                updateClearState();
             }
 
-            @Override // android.text.TextWatcher
+            @Override
             public void afterTextChanged(Editable s) {
             }
         });
         this.field.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda3
-            @Override // android.widget.TextView.OnEditorActionListener
-            public final boolean onEditorAction(TextView textView, int i, KeyEvent keyEvent) {
-                return this.f$0.lambda$new$1(textView, i, keyEvent);
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == 3 || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_UP)) {
+                    main.removeCallbacks(suggestRunnable);
+                    searchNow();
+                    hideKeyboard();
+                    return true;
+                }
+                return false;
             }
         });
+
         applySearchChrome();
         updateClearState();
+        showLanding();
+        this.hotLoading = false;
         loadHot();
-        setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda4
-            @Override // android.view.View.OnApplyWindowInsetsListener
-            public final WindowInsets onApplyWindowInsets(View view, WindowInsets windowInsets) {
-                return this.f$0.lambda$new$2(view, windowInsets);
+
+        setOnApplyWindowInsetsListener(new OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                int insetTop = TopBlur.insetTop(view, insets);
+                int oldIme = imeBottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    imeBottom = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+                } else {
+                    int nav = navBarHeight(context);
+                    int bottom = insets.getSystemWindowInsetBottom();
+                    imeBottom = bottom > nav + dp(24) ? bottom : 0;
+                }
+                if (insetTop != topInset) {
+                    topInset = insetTop;
+                    applySearchChrome();
+                }
+                if (imeBottom != oldIme) applyImeLift();
+                return insets;
             }
         });
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$new$0(String value) {
-        final SearchView f$0 = SearchView.this;
+    private void pickSuggestion(String value) {
         this.main.removeCallbacks(this.suggestRunnable);
         this.field.setText(value);
         this.field.setSelection(value.length());
@@ -229,32 +348,9 @@ final class SearchView extends FrameLayout {
         searchNow();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ boolean lambda$new$1(TextView v, int actionId, KeyEvent event) {
-        final SearchView f$0 = SearchView.this;
-        if (actionId == 3) {
-            this.main.removeCallbacks(this.suggestRunnable);
-            searchNow();
-            hideKeyboard();
-            return true;
-        }
-        return false;
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ WindowInsets lambda$new$2(View v, WindowInsets insets) {
-        final SearchView f$0 = SearchView.this;
-        int insetTop = TopBlur.insetTop(this, insets);
-        if (insetTop != this.topInset) {
-            this.topInset = insetTop;
-            applySearchChrome();
-        }
-        return insets;
-    }
-
     private void applySearchChrome() {
-        int headerHeight = this.topInset + NativeTheme.dp(this.context, 72.0f);
-        this.top.setPadding(NativeTheme.dp(this.context, 10.0f), this.topInset + NativeTheme.dp(this.context, 6.0f), NativeTheme.dp(this.context, 10.0f), 0);
+        int headerHeight = this.topInset + dp(72);
+        this.top.setPadding(dp(10), this.topInset + dp(6), dp(10), 0);
         FrameLayout.LayoutParams topParams = (FrameLayout.LayoutParams) this.top.getLayoutParams();
         topParams.height = headerHeight;
         this.top.setLayoutParams(topParams);
@@ -264,8 +360,13 @@ final class SearchView extends FrameLayout {
         FrameLayout.LayoutParams tintParams = (FrameLayout.LayoutParams) this.headerTint.getLayoutParams();
         tintParams.height = headerHeight;
         this.headerTint.setLayoutParams(tintParams);
-        this.list.setPadding(NativeTheme.dp(this.context, 10.0f), headerHeight, NativeTheme.dp(this.context, 10.0f), NativeTheme.dp(this.context, 108.0f));
-        this.suggestionList.setPadding(0, headerHeight, 0, NativeTheme.dp(this.context, 108.0f));
+        int bottomPad = this.drawer.peekHeight() + dp(20);
+        this.list.setPadding(dp(10), headerHeight, dp(10), bottomPad);
+        this.suggestionList.setPadding(0, headerHeight, 0, bottomPad);
+    }
+
+    private void applyImeLift() {
+        this.drawer.setTranslationY(-this.imeBottom);
     }
 
     void focus() {
@@ -274,11 +375,10 @@ final class SearchView extends FrameLayout {
         this.field.postDelayed(this.focusRunnable, 120L);
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$focus$3() {
-        InputMethodManager imm = (InputMethodManager) getContext().getSystemService("input_method");
+    private void showKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) {
-            imm.showSoftInput(this.field, 1);
+            imm.showSoftInput(this.field, InputMethodManager.SHOW_IMPLICIT);
         }
     }
 
@@ -295,35 +395,41 @@ final class SearchView extends FrameLayout {
     private void clearSearchText() {
         this.main.removeCallbacks(this.suggestRunnable);
         this.token++;
-        this.adapter.setItems(new ArrayList());
+        this.loadingMore = false;
+        this.activeTerm = "";
+        this.resultAdapter.clear();
         this.status.setText("");
-        this.status.setVisibility(8);
-        this.mode = 0;
+        this.status.setVisibility(GONE);
         this.field.setText("");
         this.field.setSelection(0);
-        this.main.removeCallbacks(this.suggestRunnable);
         this.list.scrollToPosition(0);
         this.suggestionList.scrollToPosition(0);
-        showHot();
         updateClearState();
+        if (this.mode != MODE_LANDING) showLanding();
         this.field.requestFocus();
     }
 
     void resetForClose() {
+        this.main.removeCallbacks(this.suggestRunnable);
         this.token++;
+        this.loadingMore = false;
+        this.activeTerm = "";
+        this.filterIndex = 0;
+        this.activeFilter = FILTER_KEYS[0];
         this.field.setText("");
-        this.adapter.setItems(new ArrayList());
+        this.resultAdapter.clear();
         this.status.setText("");
-        this.status.setVisibility(8);
-        this.mode = 0;
+        this.status.setVisibility(GONE);
         this.list.scrollToPosition(0);
         this.suggestionList.scrollToPosition(0);
-        showHot();
+        this.history.clear();
+        this.history.addAll(SearchHistoryStore.load(this.context));
+        this.landingTab = this.history.isEmpty() ? 1 : 0;
+        showLanding();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getContext().getSystemService("input_method");
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) {
             imm.hideSoftInputFromWindow(this.field.getWindowToken(), 0);
         }
@@ -331,238 +437,306 @@ final class SearchView extends FrameLayout {
 
     private void loadHot() {
         if (this.hotLoaded) {
-            if (this.field.getText().toString().trim().isEmpty()) {
-                showHot();
-                return;
-            }
+            if (this.mode == MODE_LANDING && this.landingTab == 1) renderLanding();
             return;
         }
-        if (this.hotLoading) {
-            return;
-        }
+        if (this.hotLoading) return;
         this.hotLoading = true;
         this.pool.execute(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda7
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$loadHot$5();
-            }
-        });
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$loadHot$5() {
-        JSONArray array;
-        JSONObject result = this.api.searchHot();
-        final ArrayList<String> values = new ArrayList<>();
-        if (result != null && result.optBoolean("ok", false) && (array = result.optJSONArray("items")) != null) {
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject row = array.optJSONObject(i);
-                if (row != null) {
-                    String keyword = row.optString("keyword", "");
-                    if (!keyword.isEmpty()) {
-                        values.add(keyword);
+            @Override
+            public void run() {
+                JSONArray array;
+                JSONObject result = api.searchHot();
+                final ArrayList<String> values = new ArrayList<>();
+                if (result != null && result.optBoolean("ok", false) && (array = result.optJSONArray("items")) != null) {
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject row = array.optJSONObject(i);
+                        if (row != null) {
+                            String keyword = row.optString("keyword", "");
+                            if (!keyword.isEmpty() && !values.contains(keyword)) values.add(keyword);
+                        }
                     }
                 }
-            }
-        }
-        this.main.post(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda9
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$loadHot$4(values);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        hotLoading = false;
+                        if (!values.isEmpty()) {
+                            hotLoaded = true;
+                            hotAttempts = 0;
+                            hot.clear();
+                            hot.addAll(values);
+                            if (mode == MODE_LANDING && landingTab == 1
+                                && field.getText().toString().trim().isEmpty()) {
+                                renderLanding();
+                            }
+                            return;
+                        }
+                        hotLoaded = false;
+                        if (hotAttempts < 3) {
+                            hotAttempts++;
+                            main.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    loadHot();
+                                }
+                            }, 1200L * hotAttempts);
+                        } else if (mode == MODE_LANDING && landingTab == 1 && hot.isEmpty()) {
+                            status.setText("热搜加载失败，下拉重试或直接输入关键词");
+                            status.setVisibility(VISIBLE);
+                        }
+                    }
+                });
             }
         });
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$loadHot$4(ArrayList values) {
-        this.hotLoading = false;
-        if (!values.isEmpty()) {
-            this.hotLoaded = true;
-            this.hotAttempts = 0;
-            this.hot.clear();
-            this.hot.addAll(values);
-            if (this.field.getText().toString().trim().isEmpty() && this.mode == 0) {
-                showHot();
-            }
-            return;
-        }
-        this.hotLoaded = false;
-        if (this.hotAttempts < 3) {
-            this.hotAttempts++;
-            this.main.postDelayed(new Runnable() {
-            final SearchView f$0 = SearchView.this;
-                @Override // java.lang.Runnable
-                public final void run() {
-                    SearchView.this.loadHot();
-                }
-            }, 1200L * this.hotAttempts);
-        }
-    }
-
-    private void showHot() {
-        this.mode = 0;
+    private void showLanding() {
+        this.mode = MODE_LANDING;
         this.headerBlur.setSource(this.contentHost);
-        this.suggestionAdapter.setItems(this.hot, true);
-        this.suggestionList.setVisibility(0);
-        this.list.setVisibility(8);
-        this.status.setVisibility(8);
-        if (this.hot.isEmpty() && !this.hotLoaded) {
-            loadHot();
+        this.list.setVisibility(GONE);
+        this.suggestionList.setVisibility(VISIBLE);
+        this.drawer.setVisibility(VISIBLE);
+        this.drawer.setTabs(LANDING_LABELS, this.landingTab);
+        renderLanding();
+    }
+
+    private void renderLanding() {
+        if (this.mode != MODE_LANDING) return;
+        if (this.landingTab == 0) {
+            this.history.clear();
+            this.history.addAll(SearchHistoryStore.load(this.context));
+            this.suggestionList.setAdapter(this.historyAdapter);
+            this.historyAdapter.setItems(this.history);
+            this.suggestionList.scrollToPosition(0);
+            if (this.history.isEmpty()) {
+                this.status.setText("暂无搜索记录");
+                this.status.setVisibility(VISIBLE);
+            } else {
+                this.status.setVisibility(GONE);
+            }
+        } else {
+            this.suggestionList.setAdapter(this.suggestionAdapter);
+            this.suggestionAdapter.setItems(this.hot, true);
+            this.suggestionList.scrollToPosition(0);
+            if (this.hot.isEmpty()) {
+                if (this.hotLoaded || this.hotAttempts >= 3) {
+                    this.status.setText("热搜加载失败");
+                    this.status.setVisibility(VISIBLE);
+                } else {
+                    this.status.setVisibility(GONE);
+                }
+            } else {
+                this.status.setVisibility(GONE);
+            }
+            if (this.hot.isEmpty() && !this.hotLoaded) loadHot();
         }
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public void suggestNow() {
+    private void suggestNow() {
         final String term = this.field.getText().toString().trim();
         if (term.isEmpty()) {
-            showHot();
+            showLanding();
             return;
         }
         this.token++;
         final int current = this.token;
         this.pool.execute(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda5
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$suggestNow$7(term, current);
-            }
-        });
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$suggestNow$7(final String term, final int current) {
-        JSONArray array;
-        JSONObject result = this.api.suggest(term);
-        final ArrayList<String> values = new ArrayList<>();
-        if (result != null && result.optBoolean("ok", false) && (array = result.optJSONArray("items")) != null) {
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject row = array.optJSONObject(i);
-                if (row != null) {
-                    String value = row.optString("value", "");
-                    if (value.isEmpty()) {
-                        value = row.optString("term", "");
-                    }
-                    if (!value.isEmpty()) {
-                        values.add(value);
+            @Override
+            public void run() {
+                JSONArray array;
+                JSONObject result = api.suggest(term);
+                final ArrayList<String> values = new ArrayList<>();
+                if (result != null && result.optBoolean("ok", false) && (array = result.optJSONArray("items")) != null) {
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject row = array.optJSONObject(i);
+                        if (row != null) {
+                            String value = row.optString("value", "");
+                            if (value.isEmpty()) value = row.optString("term", "");
+                            if (!value.isEmpty()) values.add(value);
+                        }
                     }
                 }
-            }
-        }
-        this.main.post(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda8
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$suggestNow$6(current, term, values);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (current != token || mode != MODE_LANDING && mode != MODE_SUGGEST) return;
+                        if (!field.getText().toString().trim().equals(term)) return;
+                        mode = MODE_SUGGEST;
+                        headerBlur.setSource(contentHost);
+                        suggestionList.setAdapter(suggestionAdapter);
+                        suggestionAdapter.setItems(values, false);
+                        suggestionList.setVisibility(VISIBLE);
+                        list.setVisibility(GONE);
+                        drawer.setVisibility(GONE);
+                        status.setVisibility(GONE);
+                    }
+                });
             }
         });
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$suggestNow$6(int current, String term, ArrayList values) {
-        if (current != this.token || !this.field.getText().toString().trim().equals(term)) {
-            return;
-        }
-        this.mode = 1;
+    private void enterResultsMode() {
+        this.mode = MODE_RESULTS;
         this.headerBlur.setSource(this.contentHost);
-        this.suggestionAdapter.setItems(values, false);
-        this.suggestionList.setVisibility(0);
-        this.list.setVisibility(8);
-        this.status.setVisibility(8);
-    }
-
-    private void showResultsMode() {
-        this.mode = 2;
-        this.headerBlur.setSource(this.contentHost);
-        this.suggestionList.setVisibility(8);
-        this.list.setVisibility(0);
+        this.suggestionList.setVisibility(GONE);
+        this.list.setVisibility(VISIBLE);
+        this.drawer.setVisibility(VISIBLE);
+        this.drawer.setTabs(FILTER_LABELS, this.filterIndex);
     }
 
     private void searchNow() {
         this.main.removeCallbacks(this.suggestRunnable);
         final String term = this.field.getText().toString().trim();
         if (term.isEmpty()) {
-            showHot();
+            showLanding();
             return;
         }
+        this.history.clear();
+        this.history.addAll(SearchHistoryStore.add(this.context, term));
+        this.filterIndex = 0;
+        this.activeFilter = FILTER_KEYS[this.filterIndex];
+        this.activeTerm = term;
+        runSearch(term, this.activeFilter, 1, false);
+    }
+
+    private void onDrawerSelect(int index) {
+        if (this.mode == MODE_RESULTS) {
+            if (index < 0 || index >= FILTER_KEYS.length) return;
+            if (index == this.filterIndex) return;
+            this.filterIndex = index;
+            this.drawer.setSelected(index, true);
+            if (!this.activeTerm.isEmpty()) {
+                hideKeyboard();
+                this.activeFilter = FILTER_KEYS[index];
+                runSearch(this.activeTerm, this.activeFilter, 1, false);
+            }
+        } else if (this.mode == MODE_LANDING) {
+            if (index < 0 || index >= LANDING_LABELS.length) return;
+            this.landingTab = index;
+            this.drawer.setSelected(index, true);
+            this.suggestionList.scrollToPosition(0);
+            renderLanding();
+        }
+    }
+
+    private void runSearch(final String term, final String filter, final int nextPage, final boolean append) {
         this.token++;
         final int current = this.token;
-        showResultsMode();
-        this.adapter.setItems(new ArrayList());
-        this.status.setText("搜索中…");
-        this.status.setVisibility(0);
+        this.activeTerm = term;
+        this.activeFilter = filter;
+        this.page = nextPage;
+        this.loadingMore = append;
+        if (!append) {
+            this.resultAdapter.clear();
+            this.numPages = 0;
+            this.status.setText("搜索中…");
+            this.status.setVisibility(VISIBLE);
+        }
+        enterResultsMode();
         this.pool.execute(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda6
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$searchNow$9(term, current);
+            @Override
+            public void run() {
+                final JSONObject result = api.search(term, nextPage, filter);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        applySearchResult(current, result, append, nextPage, filter);
+                    }
+                });
             }
         });
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$searchNow$9(String term, final int current) {
-        JSONArray array;
-        JSONObject result = this.api.search(term, 1);
-        final ArrayList<VideoItem> rows = new ArrayList<>();
-        if (result != null && result.optBoolean("ok", false) && (array = result.optJSONArray("items")) != null) {
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject row = array.optJSONObject(i);
-                if (row != null) {
-                    rows.add(VideoItem.from(row));
+    private void applySearchResult(int current, JSONObject result, boolean append, int appliedPage, String filter) {
+        if (current != this.token) return;
+        this.loadingMore = false;
+        boolean ok = result != null && result.optBoolean("ok", false);
+        ArrayList<Hit> hits = new ArrayList<>();
+        if (ok) {
+            JSONArray array = result.optJSONArray("items");
+            if (array != null) {
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject row = array.optJSONObject(i);
+                    if (row == null) continue;
+                    Hit hit = Hit.from(row);
+                    if (hit != null) hits.add(hit);
                 }
             }
         }
-        this.main.post(new Runnable() {
-        final SearchView f$0 = SearchView.this; // from class: com.biibiagent.app.SearchView$$ExternalSyntheticLambda10
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$searchNow$8(current, rows);
+        if (append) {
+            this.resultAdapter.append(hits);
+        } else {
+            this.resultAdapter.setItems(hits);
+            this.numPages = ok ? result.optInt("numPages", 0) : 0;
+            this.page = appliedPage;
+        }
+        if (!append) {
+            if (!ok) {
+                String message = result == null ? "" : result.optString("error", "");
+                this.status.setText(TextUtils.isEmpty(message) ? "搜索失败，请稍后重试" : message);
+                this.status.setVisibility(VISIBLE);
+            } else if (hits.isEmpty()) {
+                this.status.setText(emptyMessage(filter));
+                this.status.setVisibility(VISIBLE);
+            } else {
+                this.status.setVisibility(GONE);
             }
-        });
+            int prefetched = 0;
+            int qn = NativeTheme.quality(getContext());
+            for (int i = 0; i < hits.size() && prefetched < 4; i++) {
+                Hit hit = hits.get(i);
+                if (hit.video == null) continue;
+                this.api.prefetchPlayQuality(hit.video, qn, prefetched < 2);
+                prefetched++;
+            }
+        }
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    /* JADX WARN: Type inference fix 'apply assigned field type' failed
-    java.lang.UnsupportedOperationException: ArgType.getObject(), call class: class jadx.core.dex.instructions.args.ArgType$PrimitiveArg
-    	at jadx.core.dex.instructions.args.ArgType.getObject(ArgType.java:596)
-    	at jadx.core.dex.attributes.nodes.ClassTypeVarsAttr.getTypeVarsMapFor(ClassTypeVarsAttr.java:35)
-    	at jadx.core.dex.nodes.utils.TypeUtils.replaceClassGenerics(TypeUtils.java:177)
-    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.insertExplicitUseCast(FixTypesVisitor.java:397)
-    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.tryFieldTypeWithNewCasts(FixTypesVisitor.java:359)
-    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.applyFieldType(FixTypesVisitor.java:309)
-    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.visit(FixTypesVisitor.java:94)
-     */
-    public /* synthetic */ void lambda$searchNow$8(int i, ArrayList arrayList) {
-        if (i != this.token) {
+    private static String emptyMessage(String filter) {
+        if ("video".equals(filter) || "all".equals(filter)) return "video".equals(filter) ? "没有找到相关视频" : "没有找到相关内容";
+        if ("user".equals(filter)) return "没有找到相关用户";
+        if ("bangumi".equals(filter)) return "没有找到相关番剧";
+        if ("film".equals(filter)) return "没有找到相关影视";
+        if ("live".equals(filter)) return "没有找到相关直播";
+        return "没有找到相关内容";
+    }
+
+    private int adapterItemCount() {
+        return this.resultAdapter.getItemCount();
+    }
+
+    private void openHit(Hit hit) {
+        hideKeyboard();
+        if ("user".equals(hit.kind)) {
+            if (this.onOpenUser != null) this.onOpenUser.open(hit.id);
             return;
         }
-        showResultsMode();
-        this.adapter.setItems(arrayList);
-        int i2 = 0;
-        while (true) {
-            boolean z = false;
-            if (i2 >= Math.min(4, arrayList.size())) {
-                break;
-            }
-            BiliApi biliApi = this.api;
-            VideoItem videoItem = (VideoItem) arrayList.get(i2);
-            int iQuality = NativeTheme.quality(getContext());
-            if (i2 < 2) {
-                z = true;
-            }
-            biliApi.prefetchPlayQuality(videoItem, iQuality, z);
-            i2++;
-        }
-        this.status.setText(arrayList.isEmpty() ? "没有找到相关视频" : "");
-        this.status.setVisibility(arrayList.isEmpty() ? 0 : 8);
+        String url = hit.link();
+        if (!url.isEmpty() && this.onOpenLink != null) this.onOpenLink.open(url, hit.title);
+    }
+
+    private void openVideo(VideoItem item) {
+        hideKeyboard();
+        if (item != null && this.onOpen != null) this.onOpen.open(item);
     }
 
     void destroy() {
         this.token++;
         this.main.removeCallbacks(this.suggestRunnable);
+        this.main.removeCallbacks(this.focusRunnable);
         this.pool.shutdownNow();
+    }
+
+    private int dp(float value) {
+        return NativeTheme.dp(this.context, value);
+    }
+
+    private static void applyPressBackground(View view) {
+        TypedValue value = new TypedValue();
+        if (view.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true)) {
+            view.setBackgroundResource(value.resourceId);
+        }
     }
 
     private static int statusBarHeight(Context context) {
@@ -570,61 +744,255 @@ final class SearchView extends FrameLayout {
         return id > 0 ? context.getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24.0f);
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    final class ResultAdapter extends RecyclerView.Adapter<ResultHolder> {
-        private final List<VideoItem> items;
+    private static int navBarHeight(Context context) {
+        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : NativeTheme.dp(context, 24.0f);
+    }
 
-        private ResultAdapter() {
-            this.items = new ArrayList();
+    private static final class Hit {
+        String kind;
+        VideoItem video;
+        long id;
+        long mediaId;
+        String title = "";
+        String cover = "";
+        String meta = "";
+        String desc = "";
+
+        static Hit from(JSONObject row) {
+            String kind = row.optString("kind", "video");
+            Hit hit = new Hit();
+            hit.kind = kind;
+            try {
+                if ("user".equals(kind)) {
+                    hit.id = row.optLong("mid", 0L);
+                    hit.title = row.optString("title", "");
+                    hit.cover = row.optString("cover", "");
+                    hit.meta = row.optString("meta", "");
+                    hit.desc = row.optString("desc", "");
+                } else if ("bangumi".equals(kind) || "film".equals(kind)) {
+                    hit.id = row.optLong("season_id", 0L);
+                    hit.mediaId = row.optLong("media_id", 0L);
+                    hit.title = row.optString("title", "");
+                    hit.cover = row.optString("cover", "");
+                    hit.meta = row.optString("meta", "");
+                    hit.desc = row.optString("desc", "");
+                } else if ("live".equals(kind)) {
+                    hit.id = row.optLong("room_id", 0L);
+                    hit.title = row.optString("title", "");
+                    hit.cover = row.optString("cover", "");
+                    hit.meta = row.optString("meta", "");
+                    hit.desc = row.optString("desc", "");
+                } else {
+                    hit.kind = "video";
+                    hit.video = VideoItem.from(row);
+                    if (hit.video == null) return null;
+                    hit.title = hit.video.title;
+                }
+            } catch (Throwable ignored) {
+                return null;
+            }
+            return hit;
         }
 
-        void setItems(List<VideoItem> values) {
-            this.items.clear();
-            if (values != null) {
-                this.items.addAll(values);
+        String link() {
+            if ("bangumi".equals(this.kind) || "film".equals(this.kind)) {
+                if (this.id > 0) return "https://www.bilibili.com/bangumi/play/ss" + this.id;
+                if (this.mediaId > 0) return "https://www.bilibili.com/bangumi/media/md" + this.mediaId;
+                return "";
             }
+            if ("live".equals(this.kind) && this.id > 0) {
+                return "https://live.bilibili.com/" + this.id;
+            }
+            return "";
+        }
+    }
+
+    private final class ResultAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final List<Hit> items = new ArrayList<>();
+
+        void setItems(List<Hit> values) {
+            this.items.clear();
+            if (values != null) this.items.addAll(values);
             notifyDataSetChanged();
         }
 
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
-        public ResultHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-            VideoRowView row = new VideoRowView(SearchView.this.context);
+        void append(List<Hit> values) {
+            if (values == null || values.isEmpty()) return;
+            int start = this.items.size();
+            this.items.addAll(values);
+            notifyItemRangeInserted(start, values.size());
+        }
+
+        void clear() {
+            this.items.clear();
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            Hit hit = this.items.get(position);
+            if (hit.video != null) return 0;
+            if ("user".equals(hit.kind)) return 1;
+            return 2;
+        }
+
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (viewType == 0) {
+                VideoRowView row = new VideoRowView(context);
+                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
+                params.topMargin = dp(6);
+                row.setLayoutParams(params);
+                return new VideoHolder(row);
+            }
+            SimpleResultRow row = new SimpleResultRow(context, viewType == 1);
             RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
-            params.topMargin = NativeTheme.dp(SearchView.this.context, 6.0f);
             row.setLayoutParams(params);
-            return new ResultHolder(row);
+            return new SimpleHolder(row);
         }
 
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
-        public void onBindViewHolder(final ResultHolder holder, int position) {
-            final VideoItem item = this.items.get(position);
-            holder.row.setItem(item, new Runnable() {
-        final ResultAdapter f$0 = ResultAdapter.this; // from class: com.biibiagent.app.SearchView$ResultAdapter$$ExternalSyntheticLambda0
-                @Override // java.lang.Runnable
-                public final void run() {
-                    this.f$0.lambda$onBindViewHolder$0(holder, item);
-                }
-            });
+        @Override
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            final Hit hit = this.items.get(position);
+            if (holder instanceof VideoHolder) {
+                VideoRowView row = ((VideoHolder) holder).row;
+                row.setItem(hit.video, new Runnable() {
+                    @Override
+                    public void run() {
+                        Haptics.tap(row);
+                        openVideo(hit.video);
+                    }
+                });
+            } else if (holder instanceof SimpleHolder) {
+                SimpleResultRow row = ((SimpleHolder) holder).row;
+                row.setData(hit, new Runnable() {
+                    @Override
+                    public void run() {
+                        Haptics.tap(row);
+                        openHit(hit);
+                    }
+                });
+            }
         }
 
-        /* JADX INFO: Access modifiers changed from: private */
-        public /* synthetic */ void lambda$onBindViewHolder$0(ResultHolder holder, VideoItem item) {
-            Haptics.tap(holder.row);
-            SearchView.this.hideKeyboard();
-            SearchView.this.onOpen.open(item);
-        }
-
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        @Override
         public int getItemCount() {
             return this.items.size();
         }
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    static final class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Holder> {
+    private static final class VideoHolder extends RecyclerView.ViewHolder {
+        final VideoRowView row;
+
+        VideoHolder(VideoRowView row) {
+            super(row);
+            this.row = row;
+        }
+    }
+
+    private static final class SimpleHolder extends RecyclerView.ViewHolder {
+        final SimpleResultRow row;
+
+        SimpleHolder(SimpleResultRow row) {
+            super(row);
+            this.row = row;
+        }
+    }
+
+    /** Row used for 用户 / 番剧 / 影视 / 直播 search results. */
+    private static final class SimpleResultRow extends LinearLayout {
+        private final ImageView cover;
+        private final TextView title;
+        private final TextView meta;
+        private final TextView desc;
+
+        SimpleResultRow(Context context, boolean avatar) {
+            super(context);
+            setOrientation(LinearLayout.HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 8.0f),
+                NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 8.0f));
+            setMinimumHeight(NativeTheme.dp(context, avatar ? 76.0f : 88.0f));
+            applyPressBackground(this);
+
+            int cw = NativeTheme.dp(context, avatar ? 52.0f : 118.0f);
+            int ch = NativeTheme.dp(context, avatar ? 52.0f : 66.0f);
+            this.cover = new ImageView(context);
+            this.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable bg;
+            if (avatar) {
+                bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.OVAL);
+                bg.setColor(NativeTheme.mediaPlaceholder(context));
+            } else {
+                bg = new GradientDrawable();
+                bg.setCornerRadius(NativeTheme.videoCornerRadius(context));
+                bg.setColor(NativeTheme.mediaPlaceholder(context));
+            }
+            this.cover.setBackground(bg);
+            this.cover.setClipToOutline(true);
+            addView(this.cover, new LayoutParams(cw, ch));
+
+            LinearLayout copy = new LinearLayout(context);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            LayoutParams copyParams = new LayoutParams(0, -2, 1.0f);
+            copyParams.leftMargin = NativeTheme.dp(context, 12.0f);
+            addView(copy, copyParams);
+
+            this.title = new TextView(context);
+            this.title.setTextColor(NativeTheme.foreground(context));
+            this.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
+            this.title.setTypeface(NativeTheme.bodyTypeface());
+            this.title.setMaxLines(2);
+            this.title.setEllipsize(TextUtils.TruncateAt.END);
+            NativeTheme.applyIosLineHeight(this.title, 17.0f);
+            copy.addView(this.title, new LayoutParams(-1, -2));
+
+            this.meta = new TextView(context);
+            this.meta.setTextColor(NativeTheme.secondary(context));
+            this.meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.0f);
+            this.meta.setTypeface(NativeTheme.bodyTypeface());
+            this.meta.setSingleLine(true);
+            this.meta.setEllipsize(TextUtils.TruncateAt.END);
+            LayoutParams metaParams = new LayoutParams(-1, -2);
+            metaParams.topMargin = NativeTheme.dp(context, 5.0f);
+            copy.addView(this.meta, metaParams);
+
+            this.desc = new TextView(context);
+            this.desc.setTextColor(NativeTheme.tertiary(context));
+            this.desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.0f);
+            this.desc.setTypeface(NativeTheme.bodyTypeface());
+            this.desc.setSingleLine(true);
+            this.desc.setEllipsize(TextUtils.TruncateAt.END);
+            LayoutParams descParams = new LayoutParams(-1, -2);
+            descParams.topMargin = NativeTheme.dp(context, 3.0f);
+            copy.addView(this.desc, descParams);
+        }
+
+        void setData(final Hit hit, final Runnable open) {
+            this.title.setText(hit.title);
+            this.meta.setText(hit.meta);
+            boolean hasDesc = !TextUtils.isEmpty(hit.desc);
+            this.desc.setVisibility(hasDesc ? VISIBLE : GONE);
+            this.desc.setText(hit.desc);
+            this.cover.setImageDrawable(null);
+            if (!TextUtils.isEmpty(hit.cover)) {
+                Glide.with(this).load(hit.cover).centerCrop().into(this.cover);
+            }
+            setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open.run();
+                }
+            });
+        }
+    }
+
+    private static final class SuggestionAdapter extends RecyclerView.Adapter<SuggestionAdapter.Holder> {
         private final Context context;
         private final OnPick onPick;
-        private final List<String> items = new ArrayList();
+        private final List<String> items = new ArrayList<>();
         private boolean hot = false;
 
         interface OnPick {
@@ -638,71 +1006,66 @@ final class SearchView extends FrameLayout {
 
         void setItems(List<String> values, boolean hot) {
             this.items.clear();
-            this.items.addAll(values);
+            if (values != null) this.items.addAll(values);
             this.hot = hot;
             notifyDataSetChanged();
         }
 
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        @Override
         public Holder onCreateViewHolder(ViewGroup parent, int viewType) {
-            LinearLayout linearLayout = new LinearLayout(this.context);
-            linearLayout.setOrientation(1);
+            LinearLayout root = new LinearLayout(this.context);
+            root.setOrientation(LinearLayout.VERTICAL);
             LinearLayout row = new LinearLayout(this.context);
-            row.setOrientation(0);
-            row.setGravity(16);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(NativeTheme.dp(this.context, 20.0f), 0, NativeTheme.dp(this.context, 20.0f), 0);
-            linearLayout.addView(row, new LinearLayout.LayoutParams(-1, NativeTheme.dp(this.context, 54.0f)));
+            root.addView(row, new LinearLayout.LayoutParams(-1, NativeTheme.dp(this.context, 54.0f)));
+
             TextView rank = new TextView(this.context);
             rank.setTextColor(NativeTheme.tertiary(this.context));
-            rank.setTextSize(2, 14.0f);
+            rank.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
             rank.setTypeface(NativeTheme.boldTypeface());
-            rank.setGravity(17);
-            LinearLayout.LayoutParams rankParams = new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 22.0f), -2);
-            row.addView(rank, rankParams);
+            rank.setGravity(Gravity.CENTER);
+            row.addView(rank, new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 22.0f), -2));
+
             TextView word = new TextView(this.context);
             word.setTextColor(NativeTheme.foreground(this.context));
-            word.setTextSize(2, 14.0f);
+            word.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
             word.setTypeface(NativeTheme.bodyTypeface());
             word.setSingleLine(true);
             word.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
             wordParams.leftMargin = NativeTheme.dp(this.context, 12.0f);
             row.addView(word, wordParams);
+
             View line = new View(this.context);
             line.setBackgroundColor(NativeTheme.hairline(this.context));
             LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(this.context, 0.5f)));
             lineParams.leftMargin = NativeTheme.dp(this.context, 18.0f);
             lineParams.rightMargin = NativeTheme.dp(this.context, 18.0f);
-            linearLayout.addView(line, lineParams);
-            linearLayout.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
-            return new Holder(linearLayout, rank, word);
+            root.addView(line, lineParams);
+            root.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            return new Holder(root, rank, word);
         }
 
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        @Override
         public void onBindViewHolder(Holder holder, int position) {
             final String value = this.items.get(position);
             boolean showRank = this.hot;
-            holder.rank.setVisibility(showRank ? 0 : 8);
+            holder.rank.setVisibility(showRank ? VISIBLE : INVISIBLE);
             holder.rank.setText(showRank ? String.valueOf(position + 1) : "");
             holder.rank.setTextColor((!showRank || position >= 3) ? NativeTheme.tertiary(this.context) : NativeTheme.navBlue(this.context));
             holder.word.setText(value);
-            holder.word.setTextColor(NativeTheme.foreground(this.context));
-            holder.root.setOnClickListener(new View.OnClickListener() {
-        final SuggestionAdapter f$0 = SuggestionAdapter.this; // from class: com.biibiagent.app.SearchView$SuggestionAdapter$$ExternalSyntheticLambda0
-                @Override // android.view.View.OnClickListener
-                public final void onClick(View view) {
-                    this.f$0.lambda$onBindViewHolder$0(value, view);
+            holder.root.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.tap(v);
+                    onPick.pick(value);
                 }
             });
         }
 
-        /* JADX INFO: Access modifiers changed from: private */
-        public /* synthetic */ void lambda$onBindViewHolder$0(String value, View v) {
-            Haptics.tap(v);
-            this.onPick.pick(value);
-        }
-
-        @Override // androidx.recyclerview.widget.RecyclerView.Adapter
+        @Override
         public int getItemCount() {
             return this.items.size();
         }
@@ -721,86 +1084,146 @@ final class SearchView extends FrameLayout {
         }
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    static final class ResultRow extends LinearLayout {
-        private final ImageView cover;
-        private final TextView duration;
-        private final TextView meta;
-        private final TextView title;
+    /** History list with a per-item remove button and a trailing clear-all row. */
+    private static final class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final Context context;
+        private final OnPick onPick;
+        private final OnRemove onRemove;
+        private final Runnable onClear;
+        private final List<String> items = new ArrayList<>();
 
-        ResultRow(Context context) {
-            super(context);
-            setOrientation(0);
-            setGravity(48);
-            setPadding(NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 16.0f), NativeTheme.dp(context, 8.0f));
-            setMinimumHeight(NativeTheme.dp(context, 92.0f));
-            FrameLayout thumb = new FrameLayout(context);
-            thumb.setBackground(NativeTheme.rounded(NativeTheme.mediaPlaceholder(context), NativeTheme.videoCornerRadius(context)));
-            thumb.setClipToOutline(true);
-            addView(thumb, new LinearLayout.LayoutParams(NativeTheme.dp(context, 128.0f), NativeTheme.dp(context, 76.0f)));
-            this.cover = new ImageView(context);
-            this.cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            thumb.addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
-            this.duration = new TextView(context);
-            this.duration.setTextColor(-1);
-            this.duration.setTextSize(2, 11.0f);
-            this.duration.setTypeface(NativeTheme.numberTypeface());
-            this.duration.setGravity(17);
-            this.duration.setMinWidth(NativeTheme.dp(context, 38.0f));
-            this.duration.setPadding(NativeTheme.dp(context, 4.0f), 0, NativeTheme.dp(context, 4.0f), 0);
-            this.duration.setBackground(NativeTheme.rounded(-1811939328, NativeTheme.dp(context, 4.0f)));
-            FrameLayout.LayoutParams durationParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 17.0f));
-            durationParams.gravity = 8388693;
-            durationParams.rightMargin = NativeTheme.dp(context, 4.0f);
-            durationParams.bottomMargin = NativeTheme.dp(context, 4.0f);
-            thumb.addView(this.duration, durationParams);
-            LinearLayout copy = new LinearLayout(context);
-            copy.setOrientation(1);
-            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, NativeTheme.dp(context, 76.0f), 1.0f);
-            copyParams.leftMargin = NativeTheme.dp(context, 12.0f);
-            addView(copy, copyParams);
-            this.title = new TextView(context);
-            this.title.setTextColor(NativeTheme.foreground(context));
-            this.title.setTextSize(2, 14.0f);
-            this.title.setTypeface(NativeTheme.bodyTypeface());
-            this.title.setMaxLines(2);
-            this.title.setEllipsize(TextUtils.TruncateAt.END);
-            NativeTheme.applyIosLineHeight(this.title, 17.0f);
-            copy.addView(this.title, new LinearLayout.LayoutParams(-1, -2));
-            View spacer = new View(context);
-            copy.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1.0f));
-            this.meta = new TextView(context);
-            this.meta.setTextColor(NativeTheme.secondary(context));
-            this.meta.setTextSize(2, 11.0f);
-            this.meta.setTypeface(NativeTheme.bodyTypeface());
-            this.meta.setSingleLine(true);
-            this.meta.setEllipsize(TextUtils.TruncateAt.END);
-            copy.addView(this.meta, new LinearLayout.LayoutParams(-1, -2));
+        interface OnPick {
+            void pick(String str);
         }
 
-        void setItem(VideoItem item, final Runnable open) {
-            this.title.setText(item.title);
-            String play = (item.playText == null || item.playText.isEmpty()) ? NativeTheme.count(item.play) : item.playText;
-            this.meta.setText((TextUtils.isEmpty(item.owner) ? "" : item.owner + " · ") + play + " 播放");
-            this.duration.setText(item.duration);
-            Glide.with(this).load(item.pic).centerCrop().into(this.cover);
-            setOnClickListener(new View.OnClickListener() {
-        final ResultRow f$0 = ResultRow.this; // from class: com.biibiagent.app.SearchView$ResultRow$$ExternalSyntheticLambda0
-                @Override // android.view.View.OnClickListener
-                public final void onClick(View view) {
-                    open.run();
+        interface OnRemove {
+            void remove(String str);
+        }
+
+        HistoryAdapter(Context context, OnPick onPick, OnRemove onRemove, Runnable onClear) {
+            this.context = context;
+            this.onPick = onPick;
+            this.onRemove = onRemove;
+            this.onClear = onClear;
+        }
+
+        void setItems(List<String> values) {
+            this.items.clear();
+            if (values != null) this.items.addAll(values);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getItemCount() {
+            return this.items.isEmpty() ? 0 : this.items.size() + 1;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return position >= this.items.size() ? 1 : 0;
+        }
+
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (viewType == 1) {
+                TextView clear = new TextView(this.context);
+                clear.setText("清空搜索记录");
+                clear.setTextColor(NativeTheme.secondary(this.context));
+                clear.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.0f);
+                clear.setTypeface(NativeTheme.bodyTypeface());
+                clear.setGravity(Gravity.CENTER);
+                clear.setLayoutParams(new RecyclerView.LayoutParams(-1, NativeTheme.dp(this.context, 54.0f)));
+                applyPressBackground(clear);
+                return new ClearHolder(clear);
+            }
+            LinearLayout root = new LinearLayout(this.context);
+            root.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout row = new LinearLayout(this.context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(NativeTheme.dp(this.context, 20.0f), 0, NativeTheme.dp(this.context, 8.0f), 0);
+            root.addView(row, new LinearLayout.LayoutParams(-1, NativeTheme.dp(this.context, 50.0f)));
+
+            TextView word = new TextView(this.context);
+            word.setTextColor(NativeTheme.foreground(this.context));
+            word.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.0f);
+            word.setTypeface(NativeTheme.bodyTypeface());
+            word.setSingleLine(true);
+            word.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(word, new LinearLayout.LayoutParams(0, -2, 1.0f));
+
+            TextView remove = new TextView(this.context);
+            remove.setText("×");
+            remove.setTextColor(NativeTheme.tertiary(this.context));
+            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.0f);
+            remove.setTypeface(NativeTheme.bodyTypeface());
+            remove.setGravity(Gravity.CENTER);
+            remove.setContentDescription("删除这条搜索记录");
+            applyPressBackground(remove);
+            row.addView(remove, new LinearLayout.LayoutParams(NativeTheme.dp(this.context, 40.0f), NativeTheme.dp(this.context, 40.0f)));
+
+            View line = new View(this.context);
+            line.setBackgroundColor(NativeTheme.hairline(this.context));
+            LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(this.context, 0.5f)));
+            lineParams.leftMargin = NativeTheme.dp(this.context, 20.0f);
+            lineParams.rightMargin = NativeTheme.dp(this.context, 20.0f);
+            root.addView(line, lineParams);
+            root.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            return new EntryHolder(root, word, remove);
+        }
+
+        @Override
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            if (holder instanceof ClearHolder) {
+                final TextView clear = ((ClearHolder) holder).view;
+                clear.setOnClickListener(new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Haptics.tap(v);
+                        onClear.run();
+                    }
+                });
+                return;
+            }
+            final String value = this.items.get(position);
+            EntryHolder entry = (EntryHolder) holder;
+            entry.word.setText(value);
+            entry.root.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.tap(v);
+                    onPick.pick(value);
+                }
+            });
+            entry.remove.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.tap(v);
+                    onRemove.remove(value);
                 }
             });
         }
-    }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    static final class ResultHolder extends RecyclerView.ViewHolder {
-        final VideoRowView row;
+        static final class EntryHolder extends RecyclerView.ViewHolder {
+            final LinearLayout root;
+            final TextView word;
+            final TextView remove;
 
-        ResultHolder(VideoRowView row) {
-            super(row);
-            this.row = row;
+            EntryHolder(LinearLayout root, TextView word, TextView remove) {
+                super(root);
+                this.root = root;
+                this.word = word;
+                this.remove = remove;
+            }
+        }
+
+        static final class ClearHolder extends RecyclerView.ViewHolder {
+            final TextView view;
+
+            ClearHolder(TextView view) {
+                super(view);
+                this.view = view;
+            }
         }
     }
 }
