@@ -38,6 +38,8 @@ final class ProviderStore {
         JSONObject env = new JSONObject();
         JSONObject extraHeaders = new JSONObject();
         JSONArray caps = new JSONArray();
+        // DeepSeek defaults to high when no effort is sent; use low by default.
+        String reasoningEffort = "low";
         double priceIn = -1d;
         double priceOut = -1d;
         boolean priceUnknown = true;
@@ -184,6 +186,7 @@ final class ProviderStore {
         config.env = new JSONObject();
         config.extraHeaders = new JSONObject();
         config.caps = new JSONArray().put("tools");
+        config.reasoningEffort = "low";
         config.priceIn = 0d;
         config.priceOut = 0d;
         config.priceUnknown = true;
@@ -251,7 +254,7 @@ final class ProviderStore {
             provider.put("requiresBaseUrl", false);
             provider.put("docsUrl", "");
             provider.put("plugin", JSONObject.NULL);
-            provider.put("reasoningEffort", "");
+            provider.put("reasoningEffort", "low");
             provider.put("timeout", 300);
             provider.put("retries", 3);
             provider.put("_activeModelId", TRIAL_MODEL_ID);
@@ -372,12 +375,21 @@ final class ProviderStore {
         config.extraHeaders = extra == null ? new JSONObject() : extra;
         JSONArray caps = model.optJSONArray("caps");
         config.caps = caps == null ? new JSONArray() : caps;
+        config.reasoningEffort = normalizeReasoningEffort(provider.optString("reasoningEffort", ""));
         config.priceIn = model.optDouble("priceIn", -1d);
         config.priceOut = model.optDouble("priceOut", -1d);
         config.priceUnknown = model.optBoolean("priceUnknown", config.priceIn < 0 && config.priceOut < 0);
         config.priceLocal = model.optBoolean("local", false);
         config.maxOutputTokens = parseTokenLimit(model);
         return config;
+    }
+
+    static String normalizeReasoningEffort(String value) {
+        String effort = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("none".equals(effort) || "low".equals(effort) || "high".equals(effort) || "max".equals(effort)) {
+            return effort;
+        }
+        return "low";
     }
 
     private static long parseTokenLimit(JSONObject model) {

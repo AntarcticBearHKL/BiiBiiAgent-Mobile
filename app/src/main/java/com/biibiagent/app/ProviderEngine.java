@@ -139,6 +139,7 @@ final class ProviderEngine {
         c.env = cfg.env == null ? new JSONObject() : cfg.env;
         c.extraHeaders = cfg.extraHeaders == null ? new JSONObject() : cfg.extraHeaders;
         c.caps = cfg.caps == null ? new JSONArray() : cfg.caps;
+        c.reasoningEffort = ProviderStore.normalizeReasoningEffort(cfg.reasoningEffort);
         return c;
     }
 

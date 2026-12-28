@@ -146,6 +146,7 @@ final class ProviderClient {
         JSONObject env = new JSONObject();
         JSONObject extraHeaders = new JSONObject();
         JSONArray caps = new JSONArray();
+        String reasoningEffort = "low";
         boolean jsonMode;
 
         boolean hasKey() {
@@ -172,6 +173,7 @@ final class ProviderClient {
         c.env = cfg.env == null ? new JSONObject() : cfg.env;
         c.extraHeaders = cfg.extraHeaders == null ? new JSONObject() : cfg.extraHeaders;
         c.caps = cfg.caps == null ? new JSONArray() : cfg.caps;
+        c.reasoningEffort = ProviderStore.normalizeReasoningEffort(cfg.reasoningEffort);
         return c;
     }
 
@@ -204,6 +206,7 @@ final class ProviderClient {
             JSONArray caps = meta.optJSONArray("caps");
             if (caps != null) c.caps = caps;
         }
+        c.reasoningEffort = ProviderStore.normalizeReasoningEffort(body.optString("reasoningEffort", ""));
         return c;
     }
 
@@ -366,6 +369,16 @@ final class ProviderClient {
 
     // ---------------------------------------------------------------- request bodies
 
+    private static String reasoningEffortFor(CallConfig cfg) {
+        if (cfg == null) return "";
+        String pid = cfg.providerId == null ? "" : cfg.providerId.toLowerCase(Locale.ROOT);
+        String mid = cfg.modelId == null ? "" : cfg.modelId.toLowerCase(Locale.ROOT);
+        boolean deepseek = mid.contains("deepseek") || "deepseek".equals(pid) || "hkl".equals(pid)
+            || "opencode".equals(pid) || "opencode-go".equals(pid);
+        if (!deepseek) return "";
+        return ProviderStore.normalizeReasoningEffort(cfg.reasoningEffort);
+    }
+
     static JSONObject buildBody(CallConfig cfg, JSONArray messages, JSONArray tools, int maxTokens,
                                 boolean stream, double temperature) throws Exception {
         String protocol = cfg.protocol == null ? "openai-chat" : cfg.protocol;
@@ -378,6 +391,8 @@ final class ProviderClient {
             if ("groq".equals(pid)) body.put("max_completion_tokens", limit);
             else body.put("max_tokens", limit);
             if ("minimax".equals(pid)) body.put("reasoning_split", true);
+            String effort = reasoningEffortFor(cfg);
+            if (!effort.isEmpty()) body.put("reasoning_effort", effort);
             if (stream) {
                 body.put("stream", true);
                 body.put("stream_options", new JSONObject().put("include_usage", true));

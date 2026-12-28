@@ -1569,7 +1569,7 @@ html, body { background: transparent; -webkit-text-size-adjust: 100%; }
       env: (detail.env || []).slice(), envValues: {}, extraSettings: null,
       pkg: detail.pkg || null, runtime: detail.runtime || (detail.custom ? 'custom' : 'native'), discovery: detail.discovery || null,
       keyHeader: detail.keyHeader || null, placeholder: detail.placeholder || '', requiresBaseUrl: !!detail.requiresBaseUrl,
-      docsUrl: detail.doc || '', plugin: detail.plugin || null, reasoningEffort: '', timeout: 300, retries: 3,
+      docsUrl: detail.doc || '', plugin: detail.plugin || null, reasoningEffort: 'low', timeout: 300, retries: 3,
     };
     return Object.assign(base, overrides || {});
   }
