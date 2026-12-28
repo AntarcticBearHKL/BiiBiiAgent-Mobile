@@ -287,7 +287,8 @@ final class SearchView extends FrameLayout {
                     if (SearchView.this.mode != MODE_SUGGEST) {
                         SearchView.this.mode = MODE_SUGGEST;
                         SearchView.this.loadingMore = false;
-                        SearchView.this.drawer.setVisibility(GONE);
+                        SearchView.this.drawer.setVisibility(VISIBLE);
+                        SearchView.this.drawer.setTabs(FILTER_LABELS, SearchView.this.filterIndex);
                         SearchView.this.status.setVisibility(GONE);
                     }
                     SearchView.this.main.postDelayed(suggestRunnable, 250L);
@@ -334,7 +335,7 @@ final class SearchView extends FrameLayout {
                     topInset = insetTop;
                     applySearchChrome();
                 }
-                if (imeBottom != oldIme) applyImeLift();
+                if (imeBottom != oldIme) applySearchChrome();
                 return insets;
             }
         });
@@ -360,13 +361,12 @@ final class SearchView extends FrameLayout {
         FrameLayout.LayoutParams tintParams = (FrameLayout.LayoutParams) this.headerTint.getLayoutParams();
         tintParams.height = headerHeight;
         this.headerTint.setLayoutParams(tintParams);
-        int bottomPad = this.drawer.peekHeight() + dp(20);
+        // The drawer stays pinned to the bottom and is never lifted by the IME;
+        // only the scrollable content gets extra bottom room so the keyboard
+        // cannot hide the last rows/suggestions.
+        int bottomPad = Math.max(this.drawer.peekHeight() + dp(20), this.imeBottom + dp(24));
         this.list.setPadding(dp(10), headerHeight, dp(10), bottomPad);
         this.suggestionList.setPadding(0, headerHeight, 0, bottomPad);
-    }
-
-    private void applyImeLift() {
-        this.drawer.setTranslationY(-this.imeBottom);
     }
 
     void focus() {
@@ -568,7 +568,8 @@ final class SearchView extends FrameLayout {
                         suggestionAdapter.setItems(values, false);
                         suggestionList.setVisibility(VISIBLE);
                         list.setVisibility(GONE);
-                        drawer.setVisibility(GONE);
+                        drawer.setVisibility(VISIBLE);
+                        drawer.setTabs(FILTER_LABELS, filterIndex);
                         status.setVisibility(GONE);
                     }
                 });
@@ -601,15 +602,17 @@ final class SearchView extends FrameLayout {
     }
 
     private void onDrawerSelect(int index) {
-        if (this.mode == MODE_RESULTS) {
+        if (this.mode == MODE_RESULTS || this.mode == MODE_SUGGEST) {
             if (index < 0 || index >= FILTER_KEYS.length) return;
-            if (index == this.filterIndex) return;
+            if (this.mode == MODE_RESULTS && index == this.filterIndex) return;
             this.filterIndex = index;
             this.drawer.setSelected(index, true);
-            if (!this.activeTerm.isEmpty()) {
+            String term = this.field.getText().toString().trim();
+            if (!term.isEmpty()) {
                 hideKeyboard();
+                this.activeTerm = term;
                 this.activeFilter = FILTER_KEYS[index];
-                runSearch(this.activeTerm, this.activeFilter, 1, false);
+                runSearch(term, this.activeFilter, 1, false);
             }
         } else if (this.mode == MODE_LANDING) {
             if (index < 0 || index >= LANDING_LABELS.length) return;
