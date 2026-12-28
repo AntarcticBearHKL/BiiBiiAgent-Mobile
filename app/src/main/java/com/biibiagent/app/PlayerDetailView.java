@@ -213,6 +213,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         headerBar.addView(headerLine2, headerLineParams);
         this.stack = new LinearLayout(context);
         this.stack.setOrientation(1);
+        this.stack.setClipChildren(false);
+        this.stack.setClipToPadding(false);
         this.stack.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 16.0f));
         scroll.addView(this.stack, new FrameLayout.LayoutParams(-1, -2));
         FrameLayout hero = new FrameLayout(context);
@@ -334,6 +336,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.actionRow.setGravity(16);
         this.actionRow.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f));
         this.actionRow.setBackground(themeCardBackground(context));
+        this.actionRow.setElevation(NativeTheme.dp(context, 8.0f));
         LinearLayout linearLayout = this.actionRow;
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 80.0f));
         actionParams.topMargin = NativeTheme.dp(context, 14.0f);
@@ -449,6 +452,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.descCard.setOrientation(1);
         this.descCard.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 14.0f));
         this.descCard.setBackground(themeCardBackground(context));
+        this.descCard.setElevation(NativeTheme.dp(context, 8.0f));
         LinearLayout descCard = this.descCard;
         LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(-1, -2);
         descParams.topMargin = NativeTheme.dp(context, 14.0f);
