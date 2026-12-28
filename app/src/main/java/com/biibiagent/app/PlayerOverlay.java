@@ -4143,10 +4143,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private static int rotatePromptGlyphRotation(int orientationDegrees) {
         // Glyphs counter-rotate against the physical screen so they read upright
-        // when the phone is held sideways.
+        // when the phone is held sideways (or upside-down side-lying at 180).
+        if (orientationDegrees >= 160 && orientationDegrees <= 200) return 180;
         if (orientationDegrees >= 225) return 90;
         if (orientationDegrees >= 45 && orientationDegrees < 135) return 270;
         return 0;
+    }
+
+    private static String rotatePromptText(int normalizedRotation) {
+        return normalizedRotation == 180 ? "侧躺观看" : "横屏观看";
     }
 
     private RotatePromptUi createRotatePrompt(final boolean fullscreen) {
@@ -4191,7 +4196,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         row.setBackground(null);
-        String text = "横屏观看";
+        String text = rotatePromptText(this.rotatePromptRotation);
         TextView[] chars = new TextView[text.length()];
         for (int i = 0; i < chars.length; i += 1) {
             TextView ch = new TextView(context);
@@ -4227,11 +4232,16 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private void applyRotatePromptOrientation(int normalizedRotation, boolean reversed) {
         this.rotatePromptRotation = normalizedRotation;
         this.rotatePromptReversed = reversed;
+        String text = rotatePromptText(normalizedRotation);
         int w = NativeTheme.dp(getContext(), 21.0f);
         int h = NativeTheme.dp(getContext(), 24.0f);
         for (RotatePromptUi prompt : this.rotatePrompts) {
-            for (TextView ch : prompt.chars) {
-                if (ch != null) ch.setRotation(normalizedRotation);
+            prompt.box.setContentDescription(text + "，左右滑动关闭");
+            for (int i = 0; i < prompt.chars.length; i += 1) {
+                TextView ch = prompt.chars[i];
+                if (ch == null) continue;
+                if (i < text.length()) ch.setText(String.valueOf(text.charAt(i)));
+                ch.setRotation(normalizedRotation);
             }
             prompt.row.removeAllViews();
             for (int k = 0; k < prompt.chars.length; k += 1) {
@@ -4437,7 +4447,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing) return;
         int normalized = rotatePromptGlyphRotation(orientationDegrees);
         if (normalized == 0) return;
-        boolean reversed = orientationDegrees >= 225;
+        boolean reversed = orientationDegrees >= 225
+            || (orientationDegrees >= 160 && orientationDegrees <= 200);
         if (normalized == this.rotatePromptRotation && reversed == this.rotatePromptReversed) {
             return;
         }
