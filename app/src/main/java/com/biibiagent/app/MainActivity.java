@@ -1780,17 +1780,24 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     boolean uprightPortrait = orientation < 35 || orientation >= 325;
                     if (popupMode) {
                         if (MainActivity.this.playerPromptLandscape) {
-                            // Landscape was entered by tapping the POPUP prompt; when the
-                            // phone is physically upright again, return to portrait.
-                            if (uprightPortrait) {
+                            // Landscape was entered by tapping the POPUP prompt. In
+                            // popup mode it must return to proper upright portrait when:
+                            //  - the phone is physically upright again, or
+                            //  - a side-lying session ends because the phone moved from
+                            //    upside-down portrait (~180) back to landscape. Do NOT
+                            //    auto-enter landscape there; popup mode only rotates after
+                            //    the user taps a prompt.
+                            boolean sideLyingSessionEnded = MainActivity.this.playerPromptSideLying
+                                && MainActivity.this.orientationStableState != ORIENTATION_STATE_SIDE_LYING;
+                            if (uprightPortrait || sideLyingSessionEnded) {
                                 MainActivity.this.playerPromptLandscape = false;
                                 MainActivity.this.playerPromptSideLying = false;
                                 MainActivity.this.playerPhysicalLandscape = false;
                                 MainActivity.this.playerPhysicalSideLying = false;
                                 MainActivity.this.playerLandscapeSuppressed = false;
-                                // The phone is returning upright from prompt-entered landscape:
-                                // clear the latched landscape state immediately so the window's
-                                // portrait relayout cannot briefly show the pink prompt again.
+                                // Returning to portrait from prompt-entered landscape:
+                                // clear the latched orientation immediately so the
+                                // portrait relayout cannot briefly show the pink prompt.
                                 MainActivity.this.resetOrientationLandscapeState();
                                 if (MainActivity.this.overlay != null) {
                                     MainActivity.this.overlay.setRotatePromptVisible(false);
@@ -1798,17 +1805,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                                 MainActivity.this.applyPlayerOrientationForMode();
                                 MainActivity.this.beginPlayerOrientationTracking();
                             } else {
-                                // Once landscape was entered from the prompt, turning the
-                                // phone from sideways to upside-down portrait (~180) must
-                                // follow into side-lying (opposite landscape orientation),
-                                // and turning back to a normal landscape side returns to
-                                // regular sensor landscape.
+                                // Normal prompt landscape -> upside-down portrait (~180)
+                                // follows into side-lying (opposite landscape side).
+                                // While still in normal landscape, a change between the
+                                // two physical landscape sides is tracked too.
                                 boolean wantSideLying = MainActivity.this.orientationStableState
                                     == ORIENTATION_STATE_SIDE_LYING;
                                 MainActivity.this.playerPromptSideLying = wantSideLying;
-                                // Also updates when the phone returns to the other
-                                // physical landscape side, so a side-lying lock
-                                // never leaves the picture upside-down.
                                 MainActivity.this.applyPlayerOrientationForMode();
                             }
                             return;
