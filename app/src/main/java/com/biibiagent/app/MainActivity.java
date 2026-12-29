@@ -1561,9 +1561,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
     }
 
-    /** Explicit landscape side matching the physical sensor state. */
+    /**
+     * Explicit landscape side matching the physical sensor state. Sensor 90°
+     * corresponds to reverse landscape and 270° to normal landscape; using
+     * these constants directly avoids the 180° flip that SENSOR_LANDSCAPE
+     * could leave behind after a side-lying lock.
+     */
     private int landscapeOrientationForState() {
-        return this.orientationStableState == ORIENTATION_STATE_LANDSCAPE_270
+        return this.orientationStableState == ORIENTATION_STATE_LANDSCAPE_90
             ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
             : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
     }

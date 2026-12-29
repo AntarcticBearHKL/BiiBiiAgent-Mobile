@@ -4273,8 +4273,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         // treated as a swipe, and require a longer drag to dismiss. Previously
         // a normal tap with ~8dp drift was swallowed as a swipe-back and never
         // reached the click handler.
-        final float swipeStart = Math.max((float) slop, NativeTheme.dp(getContext(), 18.0f));
-        final float dismissDistance = NativeTheme.dp(getContext(), 56.0f);
+        final float swipeStart = Math.max((float) slop, NativeTheme.dp(getContext(), 26.0f));
+        final float dismissDistance = NativeTheme.dp(getContext(), 60.0f);
+        final float clickTolerance = NativeTheme.dp(getContext(), 32.0f);
         prompt.setOnTouchListener(new View.OnTouchListener() {
             float downX;
             float downY;
@@ -4307,12 +4308,17 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     }
                     case MotionEvent.ACTION_UP: {
                         float dx = event.getRawX() - downX;
+                        float dy = event.getRawY() - downY;
+                        boolean tap = Math.abs(dx) < clickTolerance && Math.abs(dy) < clickTolerance;
                         if (swiping) {
                             if (Math.abs(dx) > dismissDistance) {
                                 dismissRotatePrompt(dx >= 0.0f ? 1 : -1);
                             } else {
                                 v.animate().translationX(0.0f).alpha(1.0f).setDuration(160L)
                                     .setInterpolator(DrawerMotion.easeOut()).start();
+                                // Even if jitter crossed the swipe-start line, a
+                                // small overall displacement is still a tap.
+                                if (tap) v.performClick();
                             }
                         } else {
                             v.performClick();
