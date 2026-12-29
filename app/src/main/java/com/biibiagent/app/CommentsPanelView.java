@@ -3328,10 +3328,8 @@ final class CommentsPanelView extends FrameLayout {
         private CharSequence buildCollapsedMessage(CharSequence source, int width) {
             if (source == null) source = "";
             int color = NativeTheme.TAB_PINK;
-            SpannableStringBuilder suffix = new SpannableStringBuilder("… ");
-            int actionStartInSuffix = suffix.length();
-            suffix.append("展开全文");
-            styleAction(suffix, actionStartInSuffix, suffix.length(), color);
+            SpannableStringBuilder suffix = new SpannableStringBuilder("展开全文");
+            styleAction(suffix, 0, suffix.length(), color);
             float suffixW = measureTextWidth(suffix);
             float minGap = NativeTheme.dp(getContext(), 10f);
 
