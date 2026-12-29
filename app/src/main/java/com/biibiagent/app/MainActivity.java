@@ -1524,7 +1524,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptSideLying = isOrientationSideLyingState();
         int target = this.playerPromptSideLying
             ? sideLyingLandscapeOrientation()
-            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            : landscapeOrientationForState();
         if (getRequestedOrientation() != target) {
             setRequestedOrientation(target);
         }
@@ -1557,6 +1557,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private int sideLyingLandscapeOrientation() {
         if (this.lastLandscapeRotation == 0) this.lastLandscapeRotation = 1;
         return this.lastLandscapeRotation == 1
+            ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+    }
+
+    /** Explicit landscape side matching the physical sensor state. */
+    private int landscapeOrientationForState() {
+        return this.orientationStableState == ORIENTATION_STATE_LANDSCAPE_270
             ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
             : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
     }
@@ -1798,10 +1805,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                                 // regular sensor landscape.
                                 boolean wantSideLying = MainActivity.this.orientationStableState
                                     == ORIENTATION_STATE_SIDE_LYING;
-                                if (wantSideLying != MainActivity.this.playerPromptSideLying) {
-                                    MainActivity.this.playerPromptSideLying = wantSideLying;
-                                    MainActivity.this.applyPlayerOrientationForMode();
-                                }
+                                MainActivity.this.playerPromptSideLying = wantSideLying;
+                                // Also updates when the phone returns to the other
+                                // physical landscape side, so a side-lying lock
+                                // never leaves the picture upside-down.
+                                MainActivity.this.applyPlayerOrientationForMode();
                             }
                             return;
                         }
@@ -1876,13 +1884,16 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.playerPromptLandscape) {
             target = this.playerPromptSideLying
                 ? sideLyingLandscapeOrientation()
-                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+                : landscapeOrientationForState();
         } else if (PlaybackOrientation.mode(this) == PlaybackOrientation.POPUP) {
             target = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         } else if (this.lastKnownOrientationDegrees >= 0 && this.orientationStableState == ORIENTATION_STATE_SIDE_LYING) {
             target = sideLyingLandscapeOrientation();
         } else if (this.lastKnownOrientationDegrees >= 0 && this.isOrientationLandscapeState()) {
-            target = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            // Explicit side instead of SENSOR_LANDSCAPE: switching away from a
+            // locked side-lying orientation must reliably flip the window to
+            // the physical landscape side the user has returned to.
+            target = landscapeOrientationForState();
         } else {
             target = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         }

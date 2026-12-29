@@ -4269,7 +4269,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void setupRotatePromptSwipe(final View prompt) {
         final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        final float dismissDistance = NativeTheme.dp(getContext(), 34.0f);
+        // Give taps generous horizontal jitter tolerance before the gesture is
+        // treated as a swipe, and require a longer drag to dismiss. Previously
+        // a normal tap with ~8dp drift was swallowed as a swipe-back and never
+        // reached the click handler.
+        final float swipeStart = Math.max((float) slop, NativeTheme.dp(getContext(), 18.0f));
+        final float dismissDistance = NativeTheme.dp(getContext(), 56.0f);
         prompt.setOnTouchListener(new View.OnTouchListener() {
             float downX;
             float downY;
@@ -4289,7 +4294,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     case MotionEvent.ACTION_MOVE: {
                         float dx = event.getRawX() - downX;
                         float dy = event.getRawY() - downY;
-                        if (!swiping && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.1f) {
+                        if (!swiping && Math.abs(dx) > swipeStart && Math.abs(dx) > Math.abs(dy) * 1.3f) {
                             swiping = true;
                             if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                         }
