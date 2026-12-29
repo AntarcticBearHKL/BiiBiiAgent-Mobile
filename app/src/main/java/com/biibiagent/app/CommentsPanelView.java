@@ -682,6 +682,10 @@ final class CommentsPanelView extends FrameLayout {
     }
 
     private void notifyLikeChanged(long rpid) {
+        notifyCommentChanged(rpid);
+    }
+
+    private void notifyCommentChanged(long rpid) {
         if (this.destroyed) return;
         for (int i = 0; i < this.adapter.rows.size(); i++) {
             Row row = this.adapter.rows.get(i);
@@ -689,6 +693,18 @@ final class CommentsPanelView extends FrameLayout {
                 this.adapter.notifyItemChanged(i);
             }
         }
+    }
+
+    /** First tap expands collapsed text; later taps toggle the reply thread. */
+    private void activateComment(CommentItem item) {
+        if (item == null) return;
+        if (!item.textExpanded && item.textCollapsed) {
+            item.textExpanded = true;
+            item.textCollapsed = false;
+            notifyCommentChanged(item.rpid);
+            return;
+        }
+        toggleReplies(item);
     }
 
     /**
@@ -1442,7 +1458,7 @@ final class CommentsPanelView extends FrameLayout {
                         topGapToggle = new RunnableAction() {
                             @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
                             public void run() {
-                                CommentsPanelView.this.toggleReplies(previousItem);
+                                CommentsPanelView.this.activateComment(previousItem);
                             }
                         };
                     }
@@ -1505,6 +1521,8 @@ final class CommentsPanelView extends FrameLayout {
         String message = "";
         int like = 0;
         boolean liked = false;
+        boolean textExpanded = false;
+        boolean textCollapsed = false;
         int rcount = 0;
         long time = 0;
         String location = "";
@@ -2870,6 +2888,7 @@ final class CommentsPanelView extends FrameLayout {
         private RunnableAction topGapToggle;
         private RunnableAction onLike;
         private RunnableAction onReply;
+        private CommentItem boundItem;
         private boolean downInTopGap;
 
         CommentRow(Context context) {
@@ -2978,6 +2997,13 @@ final class CommentsPanelView extends FrameLayout {
             View.OnClickListener rowToggle = new View.OnClickListener() {
                 @Override // android.view.View.OnClickListener
                 public void onClick(View view) {
+                    CommentItem item = CommentRow.this.boundItem;
+                    if (item != null && !item.textExpanded && item.textCollapsed) {
+                        item.textExpanded = true;
+                        item.textCollapsed = false;
+                        CommentRow.this.applyMessageExpandState(item);
+                        return;
+                    }
                     if (CommentRow.this.onToggle != null) {
                         CommentRow.this.onToggle.run();
                     }
@@ -3080,9 +3106,24 @@ final class CommentsPanelView extends FrameLayout {
             if (getPaddingLeft() != side || getPaddingTop() != top || getPaddingRight() != side || getPaddingBottom() != 0) {
                 setPadding(side, top, side, 0);
             }
+            this.boundItem = item;
             this.name.setText((item.user == null || item.user.isEmpty()) ? "用户" : item.user);
             this.location.setText(normalizeLocation(item.location));
             this.message.setText(CommentText.build(getContext(), item.message, item.emotes, 20, this.message));
+            applyMessageExpandState(item);
+            this.message.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (CommentRow.this.boundItem != item) return;
+                    if (item.textExpanded) {
+                        item.textCollapsed = false;
+                        return;
+                    }
+                    android.text.Layout layout = CommentRow.this.message.getLayout();
+                    int lines = layout == null ? 0 : layout.getLineCount();
+                    item.textCollapsed = lines >= 2 && layout.getEllipsisCount(lines - 1) > 0;
+                }
+            });
             this.time.setText(NativeTheme.commentTime(item.time));
             int timeColor = NativeTheme.freshnessColor(item.time);
             this.time.setTextColor(timeColor);
@@ -3119,6 +3160,19 @@ final class CommentsPanelView extends FrameLayout {
             this.imageStrip.setImages(item.images, item.imageRatios, false, image);
             this.repliesStack.setVisibility(8);
             this.separator.setVisibility(showsTopSeparator ? 0 : 8);
+        }
+
+        void applyMessageExpandState(CommentItem item) {
+            if (item == null || this.message == null) return;
+            if (item.textExpanded) {
+                this.message.setMaxLines(Integer.MAX_VALUE);
+                this.message.setEllipsize(null);
+            } else {
+                this.message.setMaxLines(2);
+                this.message.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            this.message.requestLayout();
+            this.message.invalidate();
         }
 
         static String normalizeLocation(String raw) {
