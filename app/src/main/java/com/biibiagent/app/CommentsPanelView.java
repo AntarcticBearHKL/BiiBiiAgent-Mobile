@@ -29,7 +29,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.InputFilter;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -2874,9 +2881,12 @@ final class CommentsPanelView extends FrameLayout {
         private final TextView likes;
         private final TextView location;
         private final TextView message;
-        private final TextView expandHint;
         private final TextView name;
         private RunnableAction onToggle;
+        private CharSequence messageSource;
+        private int linkStart = -1;
+        private int linkEnd = -1;
+        private boolean linkDown;
         private final LinearLayout repliesStack;
         private final TextView replyCount;
         private final Drawable replyIcon;
@@ -2984,38 +2994,12 @@ final class CommentsPanelView extends FrameLayout {
             this.message.setLetterSpacing(0.015f);
             this.message.setPadding(0, 0, 0, 0);
             body.addView(this.message, new LinearLayout.LayoutParams(-1, -2));
-            this.expandHint = new TextView(context);
-            this.expandHint.setText("展开全文");
-            this.expandHint.setTextColor(NativeTheme.TAB_PINK);
-            this.expandHint.setTextSize(2, 12.5f);
-            this.expandHint.setTypeface(NativeTheme.titleTypeface());
-            this.expandHint.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            this.expandHint.setIncludeFontPadding(false);
-            this.expandHint.setPadding(NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 6.0f),
-                NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 2.0f));
-            this.expandHint.setVisibility(GONE);
-            this.expandHint.setClickable(true);
-            this.expandHint.setFocusable(true);
-            this.expandHint.setOnClickListener(new OnClickListener() {
+            this.message.setOnTouchListener(new OnTouchListener() {
                 @Override
-                public void onClick(View v) {
-                    CommentItem item = CommentRow.this.boundItem;
-                    if (item == null) return;
-                    if (item.textExpanded) {
-                        item.textExpanded = false;
-                        item.textCollapsed = true;
-                    } else if (item.textCollapsed) {
-                        item.textExpanded = true;
-                        item.textCollapsed = false;
-                    } else {
-                        return;
-                    }
-                    CommentRow.this.applyMessageExpandState(item);
+                public boolean onTouch(View v, MotionEvent event) {
+                    return handleMessageLinkTouch(event);
                 }
             });
-            LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
-            hintLp.topMargin = NativeTheme.dp(context, 2.0f);
-            body.addView(this.expandHint, hintLp);
             this.imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
             stripParams.topMargin = Math.max(0, Math.round(this.message.getLineSpacingExtra()));
@@ -3034,7 +3018,7 @@ final class CommentsPanelView extends FrameLayout {
                     if (item != null && !item.textExpanded && item.textCollapsed) {
                         item.textExpanded = true;
                         item.textCollapsed = false;
-                        CommentRow.this.applyMessageExpandState(item);
+                        CommentRow.this.renderMessage(item);
                         return;
                     }
                     if (CommentRow.this.onToggle != null) {
@@ -3142,21 +3126,20 @@ final class CommentsPanelView extends FrameLayout {
             this.boundItem = item;
             this.name.setText((item.user == null || item.user.isEmpty()) ? "用户" : item.user);
             this.location.setText(normalizeLocation(item.location));
-            this.message.setText(CommentText.build(getContext(), item.message, item.emotes, 20, this.message));
-            applyMessageExpandState(item);
+            this.messageSource = CommentText.build(getContext(), item.message, item.emotes, 20, this.message);
+            this.linkStart = -1;
+            this.linkEnd = -1;
+            this.linkDown = false;
+            this.message.setMaxLines(item.textExpanded ? Integer.MAX_VALUE : 2);
+            this.message.setEllipsize(item.textExpanded ? null : TextUtils.TruncateAt.END);
+            this.message.setText(item.textExpanded
+                ? buildExpandedMessage(this.messageSource, item)
+                : this.messageSource);
             this.message.post(new Runnable() {
                 @Override
                 public void run() {
                     if (CommentRow.this.boundItem != item) return;
-                    if (item.textExpanded) {
-                        item.textCollapsed = false;
-                        CommentRow.this.updateExpandHint(item);
-                        return;
-                    }
-                    android.text.Layout layout = CommentRow.this.message.getLayout();
-                    int lines = layout == null ? 0 : layout.getLineCount();
-                    item.textCollapsed = lines >= 2 && layout.getEllipsisCount(lines - 1) > 0;
-                    CommentRow.this.updateExpandHint(item);
+                    CommentRow.this.renderMessage(item);
                 }
             });
             this.time.setText(NativeTheme.commentTime(item.time));
@@ -3197,30 +3180,194 @@ final class CommentsPanelView extends FrameLayout {
             this.separator.setVisibility(showsTopSeparator ? 0 : 8);
         }
 
-        void applyMessageExpandState(CommentItem item) {
-            if (item == null || this.message == null) return;
+        private int availableMessageWidth() {
+            if (this.message == null) return 0;
+            int width = this.message.getWidth()
+                - this.message.getCompoundPaddingLeft()
+                - this.message.getCompoundPaddingRight();
+            return Math.max(0, width);
+        }
+
+        /**
+         * Render the comment text according to its current collapsed/expanded
+         * state. Collapsed text ends with an inline pink "… 展开全文"; expanded
+         * text ends with an inline pink "收起全文".
+         */
+        void renderMessage(final CommentItem item) {
+            if (item == null || this.messageSource == null || this.message == null) return;
+            int width = availableMessageWidth();
             if (item.textExpanded) {
                 this.message.setMaxLines(Integer.MAX_VALUE);
                 this.message.setEllipsize(null);
-            } else {
-                this.message.setMaxLines(2);
-                this.message.setEllipsize(TextUtils.TruncateAt.END);
+                this.message.setText(buildExpandedMessage(this.messageSource, item));
+                return;
             }
-            this.message.requestLayout();
-            this.message.invalidate();
-            updateExpandHint(item);
+            if (item.textCollapsed && width > 0) {
+                this.message.setMaxLines(2);
+                this.message.setEllipsize(null);
+                this.message.setText(buildCollapsedMessage(this.messageSource, width));
+                return;
+            }
+            // First layout: let the TextView ellipsize to two lines, then detect
+            // overflow and replace the ellipsis with the inline expand action.
+            this.message.setMaxLines(2);
+            this.message.setEllipsize(TextUtils.TruncateAt.END);
+            this.linkStart = -1;
+            this.linkEnd = -1;
+            if (this.message.getText() != this.messageSource) {
+                this.message.setText(this.messageSource);
+            }
+            if (width > 0 && this.message.getLayout() != null) {
+                Layout layout = this.message.getLayout();
+                int lines = layout.getLineCount();
+                if (lines >= 2 && layout.getEllipsisCount(lines - 1) > 0) {
+                    item.textCollapsed = true;
+                    this.message.setEllipsize(null);
+                    this.message.setText(buildCollapsedMessage(this.messageSource, width));
+                }
+                return;
+            }
+            this.message.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (CommentRow.this.boundItem != item || item.textExpanded) return;
+                    int w = CommentRow.this.availableMessageWidth();
+                    Layout layout = CommentRow.this.message.getLayout();
+                    if (w <= 0 || layout == null) return;
+                    int lines = layout.getLineCount();
+                    if (lines >= 2 && layout.getEllipsisCount(lines - 1) > 0) {
+                        item.textCollapsed = true;
+                        CommentRow.this.message.setEllipsize(null);
+                        CommentRow.this.message.setText(
+                            CommentRow.this.buildCollapsedMessage(CommentRow.this.messageSource, w));
+                    }
+                }
+            });
         }
 
-        private void updateExpandHint(CommentItem item) {
-            if (this.expandHint == null) return;
-            boolean show = item != null && (item.textExpanded || item.textCollapsed);
-            int want = show ? VISIBLE : GONE;
-            if (show) {
-                this.expandHint.setText(item.textExpanded ? "收起全文" : "展开全文");
+        private CharSequence buildExpandedMessage(CharSequence source, CommentItem item) {
+            SpannableStringBuilder out = new SpannableStringBuilder(source == null ? "" : source);
+            int base = out.length();
+            out.append("  收起全文");
+            int textStart = base + 2;
+            int end = out.length();
+            out.setSpan(new ForegroundColorSpan(NativeTheme.TAB_PINK), textStart, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), textStart, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            this.linkStart = textStart;
+            this.linkEnd = end;
+            return out;
+        }
+
+        private CharSequence buildCollapsedMessage(CharSequence source, int width) {
+            String suffix = "… 展开全文";
+            if (source == null) source = "";
+            int lo = 0;
+            int hi = source.length();
+            while (lo < hi) {
+                int mid = (lo + hi + 1) >>> 1;
+                SpannableStringBuilder candidate = new SpannableStringBuilder(source.subSequence(0, mid));
+                candidate.append(suffix);
+                if (measureMessageLines(candidate, width) <= 2) {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
             }
-            if (this.expandHint.getVisibility() != want) {
-                this.expandHint.setVisibility(want);
+            int cut = lo;
+            if (cut > 0 && cut < source.length() && Character.isHighSurrogate(source.charAt(cut - 1))) {
+                cut -= 1;
             }
+            while (cut > 0 && Character.isWhitespace(source.charAt(cut - 1))) {
+                cut -= 1;
+            }
+            SpannableStringBuilder out = new SpannableStringBuilder(source.subSequence(0, cut));
+            int suffixStart = out.length();
+            out.append(suffix);
+            int textStart = suffixStart + 2;
+            int end = out.length();
+            out.setSpan(new ForegroundColorSpan(NativeTheme.TAB_PINK), suffixStart, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), textStart, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            this.linkStart = suffixStart;
+            this.linkEnd = end;
+            return out;
+        }
+
+        private int measureMessageLines(CharSequence text, int width) {
+            if (width <= 0) return 0;
+            TextPaint paint = new TextPaint(this.message.getPaint());
+            StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(this.message.getLineSpacingExtra(), this.message.getLineSpacingMultiplier())
+                .setIncludePad(this.message.getIncludeFontPadding())
+                .setBreakStrategy(this.message.getBreakStrategy())
+                .setHyphenationFrequency(this.message.getHyphenationFrequency())
+                .setMaxLines(Integer.MAX_VALUE)
+                .build();
+            return layout.getLineCount();
+        }
+
+        private boolean isMessageLinkHit(float x, float y) {
+            if (this.linkStart < 0 || this.linkEnd <= this.linkStart) return false;
+            Layout layout = this.message.getLayout();
+            if (layout == null) return false;
+            int lx = (int) (x - this.message.getTotalPaddingLeft());
+            int ly = (int) (y - this.message.getTotalPaddingTop() + this.message.getScrollY());
+            if (lx < 0 || ly < 0) return false;
+            int line = layout.getLineForVertical(ly);
+            if (line < 0 || line >= layout.getLineCount()) return false;
+            int startLine = layout.getLineForOffset(this.linkStart);
+            int endLine = layout.getLineForOffset(Math.max(this.linkStart, this.linkEnd - 1));
+            if (line < startLine || line > endLine) return false;
+            float startX = line == startLine
+                ? layout.getPrimaryHorizontal(this.linkStart) : layout.getLineLeft(line);
+            int textLen = this.message.getText() == null ? 0 : this.message.getText().length();
+            float endX = line == endLine
+                ? (this.linkEnd >= textLen ? layout.getLineRight(line)
+                    : layout.getPrimaryHorizontal(this.linkEnd))
+                : layout.getLineRight(line);
+            if (endX < startX) {
+                float swap = startX;
+                startX = endX;
+                endX = swap;
+            }
+            float pad = NativeTheme.dp(getContext(), 6.0f);
+            return lx >= startX - pad && lx <= endX + pad
+                && ly >= layout.getLineTop(line) - pad && ly <= layout.getLineBottom(line) + pad;
+        }
+
+        private boolean handleMessageLinkTouch(MotionEvent event) {
+            if (this.linkStart < 0 || this.linkEnd <= this.linkStart) return false;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                this.linkDown = isMessageLinkHit(event.getX(), event.getY());
+                return this.linkDown;
+            }
+            if (!this.linkDown) return false;
+            if (action == MotionEvent.ACTION_UP) {
+                this.linkDown = false;
+                if (isMessageLinkHit(event.getX(), event.getY())) {
+                    CommentItem item = this.boundItem;
+                    if (item != null) {
+                        if (item.textExpanded) {
+                            item.textExpanded = false;
+                            item.textCollapsed = true;
+                        } else if (item.textCollapsed) {
+                            item.textExpanded = true;
+                            item.textCollapsed = false;
+                        }
+                        renderMessage(item);
+                    }
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                this.linkDown = false;
+            }
+            return true;
         }
 
         static String normalizeLocation(String raw) {
