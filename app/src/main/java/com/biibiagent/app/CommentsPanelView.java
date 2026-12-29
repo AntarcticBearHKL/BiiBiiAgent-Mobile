@@ -1307,13 +1307,26 @@ final class CommentsPanelView extends FrameLayout {
                     return;
                 }
                 final CommentItem item = row.item;
+                RunnableAction topGapToggle = null;
+                if (position > 0) {
+                    Row previous = this.rows.get(position - 1);
+                    if (previous.type == 0) {
+                        final CommentItem previousItem = previous.item;
+                        topGapToggle = new RunnableAction() {
+                            @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                            public void run() {
+                                CommentsPanelView.this.toggleReplies(previousItem);
+                            }
+                        };
+                    }
+                }
                 ((CommentHolder) holder).row.setItem(item, (ReplyState) CommentsPanelView.this.replyStates.get(Long.valueOf(item.rpid)), new RunnableAction() {
         final CommentAdapter f$0 = CommentAdapter.this; // from class: com.biibiagent.app.CommentsPanelView$CommentAdapter$$ExternalSyntheticLambda4
                     @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
                     public final void run() {
                         this.f$0.lambda$onBindViewHolder$4(item);
                     }
-                }, image, position != 0);
+                }, image, position != 0, topGapToggle);
             }
         }
 
@@ -2688,6 +2701,8 @@ final class CommentsPanelView extends FrameLayout {
         private final View separator;
         private final TextView time;
         private int timeIconColor = Integer.MIN_VALUE;
+        private RunnableAction topGapToggle;
+        private boolean downInTopGap;
 
         CommentRow(Context context) {
             super(context);
@@ -2836,7 +2851,33 @@ final class CommentsPanelView extends FrameLayout {
             this.replySpinnerAnimator.cancel();
         }
 
-        void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image, boolean showsTopSeparator) {
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                this.downInTopGap = getPaddingTop() > 0 && event.getY() < getPaddingTop();
+                if (this.downInTopGap) {
+                    return true;
+                }
+            } else if (this.downInTopGap) {
+                if (action == MotionEvent.ACTION_UP) {
+                    this.downInTopGap = false;
+                    if (this.topGapToggle != null) {
+                        this.topGapToggle.run();
+                    }
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    this.downInTopGap = false;
+                }
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image,
+                     boolean showsTopSeparator, RunnableAction topGapToggle) {
+            this.topGapToggle = showsTopSeparator ? topGapToggle : null;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
