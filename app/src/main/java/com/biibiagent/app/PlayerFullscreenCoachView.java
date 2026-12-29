@@ -173,32 +173,28 @@ final class PlayerFullscreenCoachView extends View {
     private void drawGeneralPhase(Canvas canvas, int width, int height) {
         boolean landscape = width > height;
         float cx = width / 2f;
-        float cy = height * 0.42f;
         float touchRadius = dp(48f);
-        float buttonRadius = dp(32f);
-        float leftX = dp(32f);
-        float rightX = width - dp(32f);
-        float bottomY = height - dp(32f);
+        float cardH = dp(50f);
+        float buttonH = dp(40f);
+        float cardGap = dp(14f);
+        float buttonGap = dp(24f);
+        // Center the whole long-press group vertically instead of pinning it high.
+        float groupH = touchRadius * 2f + cardGap + cardH + buttonGap + buttonH;
+        float groupTop = Math.max(dp(20f), (height - groupH) / 2f);
+        float cy = groupTop + touchRadius;
 
         int layer = canvas.saveLayer(0f, 0f, width, height, null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(SCRIM_COLOR);
         canvas.drawRect(0f, 0f, width, height, paint);
         canvas.drawCircle(cx, cy, touchRadius, clearPaint);
-        canvas.drawCircle(leftX, bottomY, buttonRadius, clearPaint);
-        canvas.drawCircle(rightX, bottomY, buttonRadius, clearPaint);
         canvas.restoreToCount(layer);
 
-        float centerCardTop = cy + touchRadius + dp(14f);
+        float centerCardTop = cy + touchRadius + cardGap;
         drawCenterCard(canvas, "长按画面 · 2× 加速", "按住视频加速，松开恢复原速",
             cx, centerCardTop, width);
-        float sideTop = bottomY - buttonRadius - dp(60f);
-        drawCenterCard(canvas, "左下角 · 播放方向", "点击切换 自由模式 / 弹窗模式",
-            leftX + dp(30f), sideTop, width);
-        drawCenterCard(canvas, landscape ? "右下角 · 缩小到半屏" : "右下角 · 退出全屏",
-            "点击返回半屏播放", rightX - dp(30f), sideTop, width);
-        // Keep the action button in the central column, a little lower under the main hint.
-        drawButtonAt(canvas, width, centerCardTop + dp(50f) + dp(46f), landscape ? "下一步" : "知道了");
+        drawButtonAt(canvas, width, centerCardTop + cardH + buttonGap,
+            landscape ? "下一步" : "知道了");
     }
 
     private void drawHalfControlsPhase(Canvas canvas, int width, int height) {
