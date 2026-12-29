@@ -2994,6 +2994,25 @@ final class CommentsPanelView extends FrameLayout {
             this.expandHint.setPadding(NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 6.0f),
                 NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 2.0f));
             this.expandHint.setVisibility(GONE);
+            this.expandHint.setClickable(true);
+            this.expandHint.setFocusable(true);
+            this.expandHint.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CommentItem item = CommentRow.this.boundItem;
+                    if (item == null) return;
+                    if (item.textExpanded) {
+                        item.textExpanded = false;
+                        item.textCollapsed = true;
+                    } else if (item.textCollapsed) {
+                        item.textExpanded = true;
+                        item.textCollapsed = false;
+                    } else {
+                        return;
+                    }
+                    CommentRow.this.applyMessageExpandState(item);
+                }
+            });
             LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
             hintLp.topMargin = NativeTheme.dp(context, 2.0f);
             body.addView(this.expandHint, hintLp);
@@ -3194,8 +3213,11 @@ final class CommentsPanelView extends FrameLayout {
 
         private void updateExpandHint(CommentItem item) {
             if (this.expandHint == null) return;
-            boolean show = item != null && !item.textExpanded && item.textCollapsed;
+            boolean show = item != null && (item.textExpanded || item.textCollapsed);
             int want = show ? VISIBLE : GONE;
+            if (show) {
+                this.expandHint.setText(item.textExpanded ? "收起全文" : "展开全文");
+            }
             if (this.expandHint.getVisibility() != want) {
                 this.expandHint.setVisibility(want);
             }
