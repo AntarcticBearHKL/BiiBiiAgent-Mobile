@@ -2874,6 +2874,7 @@ final class CommentsPanelView extends FrameLayout {
         private final TextView likes;
         private final TextView location;
         private final TextView message;
+        private final TextView expandHint;
         private final TextView name;
         private RunnableAction onToggle;
         private final LinearLayout repliesStack;
@@ -2983,6 +2984,19 @@ final class CommentsPanelView extends FrameLayout {
             this.message.setLetterSpacing(0.015f);
             this.message.setPadding(0, 0, 0, 0);
             body.addView(this.message, new LinearLayout.LayoutParams(-1, -2));
+            this.expandHint = new TextView(context);
+            this.expandHint.setText("展开全文");
+            this.expandHint.setTextColor(NativeTheme.TAB_PINK);
+            this.expandHint.setTextSize(2, 12.5f);
+            this.expandHint.setTypeface(NativeTheme.titleTypeface());
+            this.expandHint.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            this.expandHint.setIncludeFontPadding(false);
+            this.expandHint.setPadding(NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 6.0f),
+                NativeTheme.dp(context, 4.0f), NativeTheme.dp(context, 2.0f));
+            this.expandHint.setVisibility(GONE);
+            LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+            hintLp.topMargin = NativeTheme.dp(context, 2.0f);
+            body.addView(this.expandHint, hintLp);
             this.imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
             stripParams.topMargin = Math.max(0, Math.round(this.message.getLineSpacingExtra()));
@@ -3117,11 +3131,13 @@ final class CommentsPanelView extends FrameLayout {
                     if (CommentRow.this.boundItem != item) return;
                     if (item.textExpanded) {
                         item.textCollapsed = false;
+                        CommentRow.this.updateExpandHint(item);
                         return;
                     }
                     android.text.Layout layout = CommentRow.this.message.getLayout();
                     int lines = layout == null ? 0 : layout.getLineCount();
                     item.textCollapsed = lines >= 2 && layout.getEllipsisCount(lines - 1) > 0;
+                    CommentRow.this.updateExpandHint(item);
                 }
             });
             this.time.setText(NativeTheme.commentTime(item.time));
@@ -3173,6 +3189,16 @@ final class CommentsPanelView extends FrameLayout {
             }
             this.message.requestLayout();
             this.message.invalidate();
+            updateExpandHint(item);
+        }
+
+        private void updateExpandHint(CommentItem item) {
+            if (this.expandHint == null) return;
+            boolean show = item != null && !item.textExpanded && item.textCollapsed;
+            int want = show ? VISIBLE : GONE;
+            if (this.expandHint.getVisibility() != want) {
+                this.expandHint.setVisibility(want);
+            }
         }
 
         static String normalizeLocation(String raw) {
