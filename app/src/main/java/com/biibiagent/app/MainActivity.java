@@ -2820,7 +2820,6 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     if (which == keys.length) {
                         MainActivity.this.pendingTourKey = "";
                         TutorialSettings.resetAll(MainActivity.this);
-                        Toast.makeText(MainActivity.this, "已重置：进入各页面时会重新显示引导", Toast.LENGTH_LONG).show();
                         return;
                     }
                     MainActivity.this.replayPageTour(keys[which]);
@@ -3280,12 +3279,12 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         TutorialSettings.resetAll(this);
         NativeTheme.prefs(this).edit()
             .remove(PlayerOverlay.PREF_GUIDE_EDGE)
+            .remove(PlayerOverlay.PREF_GUIDE_HALF_CONTROLS)
             .remove(PlayerOverlay.PREF_GUIDE_FULLSCREEN)
             .remove(PlayerOverlay.PREF_GUIDE_AR)
             .remove(PlayerOverlay.PREF_GUIDE_LANDSCAPE)
             .remove(PlayerOverlay.PREF_AR_HINT_SHOWN)
             .apply();
-        Toast.makeText(this, "已重置所有教程：进入各页面和播放器时会重新显示引导", Toast.LENGTH_LONG).show();
     }
 
     @Override // com.biibiagent.app.SettingsHomeView.Host

@@ -348,13 +348,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             if (PlayerOverlay.this.arHint != null) PlayerOverlay.this.arHint.setVisibility(8);
         }
     };
-    private TextView adSkipNotice;
-    private final Runnable adSkipNoticeHideRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (PlayerOverlay.this.adSkipNotice != null) PlayerOverlay.this.adSkipNotice.setVisibility(8);
-        }
-    };
     private final ExecutorService arPool = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override
         public Thread newThread(Runnable task) {
@@ -1263,21 +1256,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         arHintParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         arHintParams.topMargin = this.statusInset + NativeTheme.dp(context, 16.0f);
         addView(this.arHint, arHintParams);
-        this.adSkipNotice = new TextView(context);
-        this.adSkipNotice.setText("已自动跳过广告片段");
-        this.adSkipNotice.setTextColor(0xFFFFFFFF);
-        this.adSkipNotice.setTextSize(2, 12.5f);
-        this.adSkipNotice.setTypeface(NativeTheme.titleTypeface());
-        this.adSkipNotice.setGravity(17);
-        this.adSkipNotice.setPadding(NativeTheme.dp(context, 15.0f), 0, NativeTheme.dp(context, 15.0f), 0);
-        GradientDrawable adSkipBg = NativeTheme.rounded(0xE6111827, NativeTheme.dp(context, 17.0f));
-        adSkipBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.6f)), 0x44FFFFFF);
-        this.adSkipNotice.setBackground(adSkipBg);
-        this.adSkipNotice.setVisibility(8);
-        FrameLayout.LayoutParams adSkipParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 34.0f));
-        adSkipParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        adSkipParams.topMargin = this.statusInset + NativeTheme.dp(context, 56.0f);
-        addView(this.adSkipNotice, adSkipParams);
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             this.landscapeStage = true;
         }
@@ -1715,17 +1693,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private void showAdSkipNotice(long startMs, long endMs) {
-        if (this.adSkipNotice == null) return;
         String text = "已自动跳过广告片段";
         if (endMs > startMs) text += " " + adClock(startMs) + "–" + adClock(endMs);
-        this.adSkipNotice.setText(text);
-        this.adSkipNotice.setVisibility(0);
-        if (this.chatDrawer != null) this.chatDrawer.bringToFront();
-        bringActiveTutorialToFront();
-        // Keep the skip toast above the video and drawer so it is always visible.
-        this.adSkipNotice.bringToFront();
-        this.main.removeCallbacks(this.adSkipNoticeHideRunnable);
-        this.main.postDelayed(this.adSkipNoticeHideRunnable, 2600L);
+        Toast.makeText(getContext(), text, Toast.LENGTH_SHORT).show();
     }
 
     /** Jump to a timeline chapter start and make sure playback is running. */
@@ -6636,7 +6606,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         Log.i("BiiBiiAgentBack", "destroy child views");
         this.main.removeCallbacks(this.arHintHideRunnable);
-        this.main.removeCallbacks(this.adSkipNoticeHideRunnable);
         this.main.removeCallbacks(this.adBundleRefreshRunnable);
         this.adRefreshScheduled.set(false);
         if (this.adBundleListener != null) {
