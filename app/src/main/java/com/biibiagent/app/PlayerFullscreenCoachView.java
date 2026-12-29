@@ -193,7 +193,7 @@ final class PlayerFullscreenCoachView extends View {
         float centerCardTop = cy + touchRadius + cardGap;
         drawCenterCard(canvas, "长按画面 · 2× 加速", "按住视频加速，松开恢复原速",
             cx, centerCardTop, width);
-        drawButtonAt(canvas, width, centerCardTop + cardH + buttonGap,
+        drawButtonAt(canvas, width, unifiedCoachButtonTop(height),
             landscape ? "下一步" : "知道了");
     }
 
@@ -377,7 +377,7 @@ final class PlayerFullscreenCoachView extends View {
         canvas.drawRect(0f, 0f, width, height, paint);
 
         boolean landscape = width > height;
-        float buttonTop = bottomButtonTop(height);
+        float buttonTop = unifiedCoachButtonTop(height);
         float cx = width / 2f;
         float rx = Math.min(width * (landscape ? 0.11f : 0.25f), dp(landscape ? 92f : 100f));
         float ry = Math.min(rx * 0.74f, height * (landscape ? 0.125f : 0.105f));
@@ -622,6 +622,14 @@ final class PlayerFullscreenCoachView extends View {
 
     private float bottomButtonTop(int height) {
         return height - dp(BOTTOM_BUTTON_MARGIN_DP) - dp(40f);
+    }
+
+    /**
+     * Shared confirm-button line for the long-press coach and the two-finger
+     * circle coach: centered on the one-third line measured from the bottom.
+     */
+    private float unifiedCoachButtonTop(int height) {
+        return height * 2f / 3f - dp(20f);
     }
 
     private void drawSwipeSideLabel(Canvas canvas, float centerX, float centerY,
