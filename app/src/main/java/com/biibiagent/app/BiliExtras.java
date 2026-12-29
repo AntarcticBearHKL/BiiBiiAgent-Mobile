@@ -2214,6 +2214,26 @@ final class BiliExtras {
         }
     }
 
+    JSONObject sendCommentReply(long aid, long root, long parent, String message) {
+        if (!canWrite()) return needLogin("请先登录");
+        try {
+            JSONObject json = post("https://api.bilibili.com/x/v2/reply/add",
+                form("oid", String.valueOf(aid), "type", "1", "message", message,
+                    "root", String.valueOf(root), "parent", String.valueOf(parent),
+                    "plat", "1", "csrf", csrf()));
+            JSONObject out = writeResult(json, "sent", true);
+            if (out.optBoolean("ok")) {
+                JSONObject data = json.optJSONObject("data");
+                JSONObject reply = data == null ? null : data.optJSONObject("reply");
+                out.put("rpid", reply != null ? reply.optLong("rpid", 0L)
+                    : (data == null ? 0L : data.optLong("rpid", 0L)));
+            }
+            return out;
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
     JSONObject sendComment(long aid, String message) {
         if (!canWrite()) return needLogin("请先登录");
         try {

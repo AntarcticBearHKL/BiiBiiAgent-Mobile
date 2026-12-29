@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
+import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -27,6 +28,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.GestureDetector;
@@ -34,11 +36,15 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.VelocityTracker;
+import android.view.inputmethod.InputMethodManager;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -612,6 +618,112 @@ final class CommentsPanelView extends FrameLayout {
         if (!rows.isEmpty()) {
             enqueueReplyPrefetches(rows, reset ? REPLY_PREFETCH_START_DELAY_MS : 0L);
         }
+    }
+
+    private void showReplyDialog(final CommentItem target, final long rootRpid, final boolean replyingToReply) {
+        if (target == null || target.rpid <= 0 || this.destroyed) return;
+        String name = (target.user == null || target.user.isEmpty()) ? "用户" : target.user;
+        final EditText input = new EditText(this.context);
+        input.setSingleLine(true);
+        input.setHint("回复 @" + name);
+        if (replyingToReply) {
+            String prefix = "回复 @" + name + " :";
+            input.setText(prefix + " ");
+            input.setSelection(input.getText().length());
+        }
+        input.setTextColor(NativeTheme.foreground(this.context));
+        input.setHintTextColor(NativeTheme.tertiary(this.context));
+        input.setTextSize(2, 15.0f);
+        input.setTypeface(NativeTheme.bodyTypeface());
+        input.setImeOptions(4);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
+        GradientDrawable inputBg = NativeTheme.rounded(NativeTheme.isDark(this.context) ? 0x1FFFFFFF : 0x14000000, NativeTheme.dp(this.context, 12.0f));
+        inputBg.setStroke(Math.max(1, NativeTheme.dp(this.context, 0.5f)), NativeTheme.hairline(this.context));
+        input.setBackground(inputBg);
+        int p = NativeTheme.dp(this.context, 12.0f);
+        input.setPadding(p, NativeTheme.dp(this.context, 10.0f), p, NativeTheme.dp(this.context, 10.0f));
+        FrameLayout box = new FrameLayout(this.context);
+        box.setPadding(NativeTheme.dp(this.context, 20.0f), NativeTheme.dp(this.context, 6.0f),
+            NativeTheme.dp(this.context, 20.0f), 0);
+        box.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        final AlertDialog dialog = new AlertDialog.Builder(this.context)
+            .setTitle(replyingToReply ? "回复 " + name : "回复 " + name + " 的评论")
+            .setView(box)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("发送", null)
+            .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(DialogInterface d) {
+                Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (send != null) {
+                    send.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            String text = input.getText().toString().trim();
+                            String prefix = "回复 @" + name + " :";
+                            if (replyingToReply && !text.startsWith(prefix)) {
+                                text = (prefix + " " + text).trim();
+                            }
+                            if (text.isEmpty() || (replyingToReply && text.equals(prefix.trim()))) {
+                                Toast.makeText(context, "回复不能为空", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            dialog.dismiss();
+                            submitReply(target.rpid, rootRpid, text);
+                        }
+                    });
+                }
+                input.requestFocus();
+                InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+        dialog.show();
+    }
+
+    private void submitReply(final long parentRpid, final long rootRpid, final String text) {
+        this.pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                final JSONObject result = CommentsPanelView.this.extras.sendCommentReply(
+                    CommentsPanelView.this.aid, rootRpid, parentRpid, text);
+                CommentsPanelView.this.main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean ok = result != null && result.optBoolean("ok", false);
+                        String message = ok ? "回复已发送" : (result == null ? "发送失败" : result.optString("error", "发送失败"));
+                        Toast.makeText(CommentsPanelView.this.context, message, Toast.LENGTH_SHORT).show();
+                        if (ok) CommentsPanelView.this.refreshThreadAfterReply(rootRpid);
+                    }
+                });
+            }
+        });
+    }
+
+    private void refreshThreadAfterReply(long rootRpid) {
+        CommentItem root = null;
+        for (CommentItem item : this.adapter.comments) {
+            if (item.rpid == rootRpid) {
+                root = item;
+                break;
+            }
+        }
+        if (root == null) {
+            load(true);
+            return;
+        }
+        // Drop the cached reply page for this thread, then expand it again so the
+        // newly sent reply is fetched together with its updated count.
+        this.replyStates.remove(Long.valueOf(rootRpid));
+        this.prefetchedReplies.remove(Long.valueOf(rootRpid));
+        root.rcount += 1;
+        notifyLikeChanged(rootRpid);
+        toggleReplies(root);
     }
 
     private void notifyLikeChanged(long rpid) {
@@ -1343,6 +1455,11 @@ final class CommentsPanelView extends FrameLayout {
                     public void run() {
                         CommentsPanelView.this.toggleLike(row.item);
                     }
+                }, new RunnableAction() {
+                    @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                    public void run() {
+                        CommentsPanelView.this.showReplyDialog(row.item, row.root, true);
+                    }
                 });
             } else {
                 if (row.type == 2) {
@@ -1385,6 +1502,11 @@ final class CommentsPanelView extends FrameLayout {
                     @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
                     public void run() {
                         CommentsPanelView.this.toggleLike(item);
+                    }
+                }, new RunnableAction() {
+                    @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                    public void run() {
+                        CommentsPanelView.this.showReplyDialog(item, item.rpid, false);
                     }
                 });
             }
@@ -2643,12 +2765,23 @@ final class CommentsPanelView extends FrameLayout {
         private final TextView name;
         private final TextView time;
         private RunnableAction onLike;
+        private RunnableAction onReply;
 
         ReplyRow(Context context) {
             super(context);
             setOrientation(1);
             int indent = getResources().getDisplayMetrics().widthPixels / 10;
             setPadding(NativeTheme.dp(context, 14.0f) + indent, 0, NativeTheme.dp(context, 14.0f), 0);
+            setOnLongClickListener(new OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    if (ReplyRow.this.onReply != null) {
+                        ReplyRow.this.onReply.run();
+                        return true;
+                    }
+                    return false;
+                }
+            });
             LinearLayout linearLayout = new LinearLayout(context);
             linearLayout.setOrientation(0);
             linearLayout.setGravity(16);
@@ -2716,8 +2849,9 @@ final class CommentsPanelView extends FrameLayout {
             addView(this.imageStrip, stripParams);
         }
 
-        void setItem(CommentItem item, ImageAction image, final RunnableAction toggle, RunnableAction like) {
+        void setItem(CommentItem item, ImageAction image, final RunnableAction toggle, RunnableAction like, RunnableAction reply) {
             this.onLike = like;
+            this.onReply = reply;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
@@ -2780,6 +2914,7 @@ final class CommentsPanelView extends FrameLayout {
         private int timeIconColor = Integer.MIN_VALUE;
         private RunnableAction topGapToggle;
         private RunnableAction onLike;
+        private RunnableAction onReply;
         private boolean downInTopGap;
 
         CommentRow(Context context) {
@@ -2894,6 +3029,16 @@ final class CommentsPanelView extends FrameLayout {
                 }
             };
             setOnClickListener(rowToggle);
+            setOnLongClickListener(new OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    if (CommentRow.this.onReply != null) {
+                        CommentRow.this.onReply.run();
+                        return true;
+                    }
+                    return false;
+                }
+            });
         }
 
         static TextView metric(Context context) {
@@ -2962,9 +3107,11 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image,
-                     boolean showsTopSeparator, RunnableAction topGapToggle, RunnableAction like) {
+                     boolean showsTopSeparator, RunnableAction topGapToggle, RunnableAction like,
+                     RunnableAction reply) {
             this.topGapToggle = showsTopSeparator ? topGapToggle : null;
             this.onLike = like;
+            this.onReply = reply;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
