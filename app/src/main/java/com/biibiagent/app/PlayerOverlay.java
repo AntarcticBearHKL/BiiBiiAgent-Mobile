@@ -1264,6 +1264,18 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         ChatDrawerOverlay.Host drawerHost = new ChatDrawerOverlay.Host() {
             @Override
             public void onDrawerModeChanged(int mode) {
+                if (PlayerOverlay.this.chatDrawer != null && PlayerOverlay.this.chatDrawer.isExpanded()) {
+                    // Freeze orientation handling and dismiss any rotate prompt while
+                    // the drawer is open, in both FREE and POPUP modes.
+                    Activity act = PlayerOverlay.this.activity();
+                    if (act instanceof MainActivity) {
+                        ((MainActivity) act).onDrawerExpandedForOrientation();
+                    } else {
+                        PlayerOverlay.this.rotatePromptVisible = false;
+                        PlayerOverlay.this.cancelRotatePromptAutoHide();
+                        PlayerOverlay.this.applyRotatePromptState();
+                    }
+                }
                 if (mode == ChatDrawerOverlay.MODE_HISTORY || mode == ChatDrawerOverlay.MODE_CHAT
                     || mode == ChatDrawerOverlay.MODE_ASK || mode == ChatDrawerOverlay.MODE_VIDEO) {
                     hideControls();

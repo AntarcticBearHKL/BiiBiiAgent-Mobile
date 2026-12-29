@@ -307,6 +307,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.homeDrawerHost = new ChatDrawerOverlay.Host() {
             @Override
             public void onDrawerModeChanged(int mode) {
+                if (MainActivity.this.tabBar != null && MainActivity.this.tabBar.isExpanded()) {
+                    MainActivity.this.onDrawerExpandedForOrientation();
+                }
                 MainActivity.this.refreshPageOrientation();
             }
 
@@ -580,6 +583,19 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean hasFullscreenPage() {
         return this.settingsView != null
             || (this.moduleView != null && this.moduleView.isFullscreenPage());
+    }
+
+    private boolean isDrawerExpanded() {
+        return this.tabBar != null && this.tabBar.isExpanded();
+    }
+
+    /** Opening the shared drawer freezes playback orientation and hides any rotate prompt. */
+    void onDrawerExpandedForOrientation() {
+        this.playerPhysicalLandscape = false;
+        this.playerPhysicalSideLying = false;
+        if (this.overlay != null) {
+            this.overlay.setRotatePromptVisible(false);
+        }
     }
 
     private boolean shouldKeepDrawerHidden() {
@@ -1737,6 +1753,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private void refreshPageOrientation() {
+        if (isDrawerExpanded()) return;
         if (!isPlayerPageVisible()) {
             boolean feedRotatable = isDouyinFeedRotatable();
             if (feedRotatable) beginPlayerOrientationTracking();
@@ -1770,6 +1787,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 @Override
                 public void onOrientationChanged(int orientation) {
                     if (orientation == -1) {
+                        return;
+                    }
+                    if (MainActivity.this.isDrawerExpanded()) {
+                        // A drawer is open (AI history/chat/ask/video): ignore
+                        // sensor orientation completely, never rotate or prompt.
                         return;
                     }
                     MainActivity.this.lastKnownOrientationDegrees = orientation;
@@ -1898,7 +1920,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
      * rotation; POPUP stays portrait until the drawer prompt is clicked.
      */
     private void applyPlayerOrientationForMode() {
-        if (this.overlay == null) {
+        if (this.overlay == null || isDrawerExpanded()) {
             return;
         }
         if (this.playerLandscapeSuppressed) {
