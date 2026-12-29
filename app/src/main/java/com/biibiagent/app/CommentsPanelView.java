@@ -622,68 +622,23 @@ final class CommentsPanelView extends FrameLayout {
 
     private void showReplyDialog(final CommentItem target, final long rootRpid, final boolean replyingToReply) {
         if (target == null || target.rpid <= 0 || this.destroyed) return;
-        String name = (target.user == null || target.user.isEmpty()) ? "用户" : target.user;
-        final EditText input = new EditText(this.context);
-        input.setSingleLine(true);
-        input.setHint("回复 @" + name);
-        if (replyingToReply) {
-            String prefix = "回复 @" + name + " :";
-            input.setText(prefix + " ");
-            input.setSelection(input.getText().length());
-        }
-        input.setTextColor(NativeTheme.foreground(this.context));
-        input.setHintTextColor(NativeTheme.tertiary(this.context));
-        input.setTextSize(2, 15.0f);
-        input.setTypeface(NativeTheme.bodyTypeface());
-        input.setImeOptions(4);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
-        GradientDrawable inputBg = NativeTheme.rounded(NativeTheme.isDark(this.context) ? 0x1FFFFFFF : 0x14000000, NativeTheme.dp(this.context, 12.0f));
-        inputBg.setStroke(Math.max(1, NativeTheme.dp(this.context, 0.5f)), NativeTheme.hairline(this.context));
-        input.setBackground(inputBg);
-        int p = NativeTheme.dp(this.context, 12.0f);
-        input.setPadding(p, NativeTheme.dp(this.context, 10.0f), p, NativeTheme.dp(this.context, 10.0f));
-        FrameLayout box = new FrameLayout(this.context);
-        box.setPadding(NativeTheme.dp(this.context, 20.0f), NativeTheme.dp(this.context, 6.0f),
-            NativeTheme.dp(this.context, 20.0f), 0);
-        box.addView(input, new FrameLayout.LayoutParams(-1, -2));
-        final AlertDialog dialog = new AlertDialog.Builder(this.context)
-            .setTitle(replyingToReply ? "回复 " + name : "回复 " + name + " 的评论")
-            .setView(box)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("发送", null)
-            .create();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface d) {
-                Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                if (send != null) {
-                    send.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            String text = input.getText().toString().trim();
-                            String prefix = "回复 @" + name + " :";
-                            if (replyingToReply && !text.startsWith(prefix)) {
-                                text = (prefix + " " + text).trim();
-                            }
-                            if (text.isEmpty() || (replyingToReply && text.equals(prefix.trim()))) {
-                                Toast.makeText(context, "回复不能为空", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            dialog.dismiss();
-                            submitReply(target.rpid, rootRpid, text);
-                        }
-                    });
+        final String name = (target.user == null || target.user.isEmpty()) ? "用户" : target.user;
+        final String prefix = "回复 @" + name + " :";
+        FrostedInputDialog.show(this.context,
+            replyingToReply ? "回复 " + name : "回复 " + name + " 的评论",
+            "回复 @" + name,
+            replyingToReply ? prefix + " " : "",
+            "发送", false, 1000,
+            new FrostedInputDialog.OnSubmit() {
+                @Override
+                public void submit(String text) {
+                    String body = text.trim();
+                    if (replyingToReply && !body.startsWith(prefix)) {
+                        body = (prefix + " " + body).trim();
+                    }
+                    submitReply(target.rpid, rootRpid, body);
                 }
-                input.requestFocus();
-                InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-            }
-        });
-        dialog.show();
+            });
     }
 
     private void submitReply(final long parentRpid, final long rootRpid, final String text) {

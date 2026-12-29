@@ -4671,59 +4671,16 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing) return;
         Context context = getContext();
         if (!(context instanceof Activity) && activity() == null) return;
-        final EditText input = new EditText(context);
-        input.setSingleLine(true);
-        input.setHint(danmaku ? "发一条友善的弹幕" : "发一条友善的评论");
-        input.setTextColor(NativeTheme.foreground(context));
-        input.setHintTextColor(NativeTheme.tertiary(context));
-        input.setTextSize(2, 15.0f);
-        input.setTypeface(NativeTheme.bodyTypeface());
-        input.setImeOptions(4);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(danmaku ? 100 : 1000)});
-        GradientDrawable inputBg = NativeTheme.rounded(NativeTheme.isDark(context) ? 0x1FFFFFFF : 0x14000000, NativeTheme.dp(context, 12.0f));
-        inputBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), NativeTheme.hairline(context));
-        input.setBackground(inputBg);
-        int padH = NativeTheme.dp(context, 12.0f);
-        int padV = NativeTheme.dp(context, 10.0f);
-        input.setPadding(padH, padV, padH, padV);
-        FrameLayout inputBox = new FrameLayout(context);
-        inputBox.setPadding(NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 6.0f),
-            NativeTheme.dp(context, 20.0f), 0);
-        inputBox.addView(input, new FrameLayout.LayoutParams(-1, -2));
-        final AlertDialog dialog = new AlertDialog.Builder(context)
-            .setTitle(danmaku ? "发送弹幕" : "发送评论")
-            .setView(inputBox)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("发送", null)
-            .create();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(android.content.DialogInterface d) {
-                Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                if (send != null) {
-                    send.setOnClickListener(new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            String text = input.getText().toString().trim();
-                            if (text.isEmpty()) {
-                                Toast.makeText(context, danmaku ? "弹幕不能为空" : "评论不能为空", Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            dialog.dismiss();
-                            submitUserInput(danmaku, text);
-                        }
-                    });
+        FrostedInputDialog.show(context,
+            danmaku ? "发送弹幕" : "发送评论",
+            danmaku ? "发一条友善的弹幕" : "发一条友善的评论",
+            "", "发送", false, danmaku ? 100 : 1000,
+            new FrostedInputDialog.OnSubmit() {
+                @Override
+                public void submit(String text) {
+                    submitUserInput(danmaku, text);
                 }
-                input.requestFocus();
-                InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-            }
-        });
-        dialog.show();
+            });
     }
 
     private void submitUserInput(final boolean danmaku, final String text) {
