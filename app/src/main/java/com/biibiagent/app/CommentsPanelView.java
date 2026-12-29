@@ -3251,7 +3251,7 @@ final class CommentsPanelView extends FrameLayout {
 
         private CharSequence buildExpandedMessage(CharSequence source, int width) {
             if (source == null) source = "";
-            int color = NativeTheme.secondary(getContext());
+            int color = NativeTheme.TAB_PINK;
             if (width <= 0) {
                 SpannableStringBuilder out = new SpannableStringBuilder(source);
                 int start = out.length();
@@ -3301,7 +3301,7 @@ final class CommentsPanelView extends FrameLayout {
 
         private CharSequence buildCollapsedMessage(CharSequence source, int width) {
             if (source == null) source = "";
-            int color = NativeTheme.secondary(getContext());
+            int color = NativeTheme.TAB_PINK;
             SpannableStringBuilder suffix = new SpannableStringBuilder("… ");
             int actionStartInSuffix = suffix.length();
             suffix.append("展开全文");
@@ -3377,9 +3377,8 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         private void styleAction(SpannableStringBuilder text, int start, int end, int color) {
+            // Keep the exact same font/weight/size as the comment body; only tint the action.
             text.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            text.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), start, end,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
         private float measureTextWidth(CharSequence text) {
