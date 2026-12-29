@@ -579,13 +579,94 @@ final class AgentStore {
                 if (seen >= start) page.add(chat);
                 seen += 1;
             }
+            List<AgentModels.Chat> copy = new ArrayList<>(page.size());
+            for (AgentModels.Chat chat : page) copy.add(loadedMetaCopy(chat));
+            return copy;
         }
-        for (AgentModels.Chat chat : page) ensureDetails(chat);
-        List<AgentModels.Chat> copy = new ArrayList<>(page.size());
-        synchronized (this) {
-            for (AgentModels.Chat chat : page) copy.add(chat.copyMeta());
+    }
+
+    /**
+     * Load a detached copy with its heavy details for a history row without
+     * attaching those details to the long-lived chat in {@link #chats}. Avoids
+     * retaining every scrolled history page's transcript in memory.
+     */
+    private AgentModels.Chat loadedMetaCopy(AgentModels.Chat chat) {
+        AgentModels.Chat tmp = chat.copyMeta();
+        tmp.messages = new JSONArray();
+        tmp.steps = new ArrayList<>();
+        tmp.sidebarBundle = null;
+        tmp.detailsLoaded = false;
+        db.loadChatDetails(tmp);
+        AgentModels.Chat out = tmp.copyMeta();
+        out.sidebarBundle = slimHistoryBundle(tmp.sidebarBundle);
+        out.steps = slimHistorySteps(tmp.steps);
+        return out;
+    }
+
+    /** Keep only the bundle flags/text fields the history row renders. */
+    private static JSONObject slimHistoryBundle(JSONObject bundle) {
+        if (bundle == null) return null;
+        try {
+            JSONObject slim = new JSONObject();
+            slim.put("cover", bundle.optString("cover", ""));
+            slim.put("duration_s", bundle.optDouble("duration_s", 0.0));
+            slim.put("up_name", bundle.optString("up_name", ""));
+            slim.put("phase", bundle.optString("phase", ""));
+            JSONArray overview = bundle.optJSONArray("overview");
+            if (overview != null && overview.length() > 0) {
+                slim.put("overview", new JSONArray().put("1"));
+            }
+            JSONArray clips = bundle.optJSONArray("clips");
+            if (clips != null && clips.length() > 0) {
+                slim.put("clips", new JSONArray().put("1"));
+            }
+            JSONArray highlights = bundle.optJSONArray("highlights");
+            if (highlights != null && highlights.length() > 0) {
+                slim.put("highlights", new JSONArray().put("1"));
+            }
+            JSONObject insights = bundle.optJSONObject("insights");
+            JSONArray sections = insights == null ? null : insights.optJSONArray("sections");
+            if (sections != null) {
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < sections.length(); i += 1) {
+                    JSONObject section = sections.optJSONObject(i);
+                    JSONArray items = section == null ? null : section.optJSONArray("items");
+                    if (items != null && items.length() > 0) {
+                        JSONObject item = new JSONObject();
+                        item.put("items", new JSONArray().put("1"));
+                        kept.put(item);
+                        break;
+                    }
+                }
+                if (kept.length() > 0) {
+                    JSONObject wrapped = new JSONObject();
+                    wrapped.put("sections", kept);
+                    slim.put("insights", wrapped);
+                }
+            }
+            return slim;
+        } catch (Throwable ignored) {
+            return null;
         }
-        return copy;
+    }
+
+    /** Keep only short text needed for history previews and status chips. */
+    private static List<AgentModels.Step> slimHistorySteps(List<AgentModels.Step> steps) {
+        List<AgentModels.Step> out = new ArrayList<>();
+        if (steps == null) return out;
+        for (AgentModels.Step step : steps) {
+            if (step == null) continue;
+            AgentModels.Step tiny = new AgentModels.Step();
+            tiny.id = step.id;
+            tiny.kind = step.kind;
+            String text = step.thinking != null && !step.thinking.trim().isEmpty()
+                ? step.thinking : step.detail;
+            if (text != null && !text.isEmpty()) {
+                tiny.thinking = text.length() > 160 ? text.substring(0, 160) : text;
+            }
+            out.add(tiny);
+        }
+        return out;
     }
 
     /**
@@ -620,13 +701,10 @@ final class AgentStore {
                 if (seen >= start) page.add(chat);
                 seen += 1;
             }
+            List<AgentModels.Chat> copy = new ArrayList<>(page.size());
+            for (AgentModels.Chat chat : page) copy.add(loadedMetaCopy(chat));
+            return copy;
         }
-        for (AgentModels.Chat chat : page) ensureDetails(chat);
-        List<AgentModels.Chat> copy = new ArrayList<>(page.size());
-        synchronized (this) {
-            for (AgentModels.Chat chat : page) copy.add(chat.copyMeta());
-        }
-        return copy;
     }
 
     private static boolean isVideoChat(AgentModels.Chat chat) {

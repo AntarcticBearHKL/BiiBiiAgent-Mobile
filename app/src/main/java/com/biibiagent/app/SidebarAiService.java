@@ -372,6 +372,8 @@ final class SidebarAiService {
 
     /** One-time background backfill: make sure old video threads also get their Q&A record. */
     private void migrateExistingVideoQa() {
+        if (this.prefs.getBoolean(PREF_VIDEO_QA_MIGRATED, false)) return;
+        this.prefs.edit().putBoolean(PREF_VIDEO_QA_MIGRATED, true).apply();
         try {
             final List<String> bvids = new ArrayList<>();
             final List<String> titles = new ArrayList<>();
@@ -393,13 +395,73 @@ final class SidebarAiService {
                     for (int i = 0; i < bvids.size(); i += 1) {
                         try {
                             String title = i < titles.size() ? titles.get(i) : "";
-                            ensureVideoRecords(bvids.get(i), title);
+                            ensureVideoRecordsLite(bvids.get(i), title);
                         } catch (Throwable ignored) {
                         }
                     }
                 }
             });
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Metadata-only variant for the startup backfill. Never loads existing
+     * transcripts/bundles/steps into the in-memory chat store; only creates
+     * missing placeholder records. Loading all historical details here used to
+     * exhaust the 256 MB Java heap on large histories.
+     */
+    private void ensureVideoRecordsLite(String bvid, String title) {
+        String id = bvid == null ? "" : bvid.trim();
+        if (id.isEmpty()) return;
+        String cleanTitle = title == null ? "" : title.trim();
+        String model = ProviderStore.modelId(context);
+        long nowMs = System.currentTimeMillis();
+        String entryId = chatIdFor(id);
+        String draftId = initialChatIdFor(id);
+        String qaId = qaChatIdFor(id);
+        boolean mainChanged = false;
+        boolean qaChanged = false;
+        synchronized (store) {
+            AgentModels.Chat main = store.getMeta(entryId);
+            if (main == null) {
+                AgentModels.Chat fresh = newSidebarChat(id, cleanTitle, model, nowMs);
+                fresh.openedBvid = id;
+                fresh.openedTitle = cleanTitle;
+                fresh.note = "AI 陪看 · 正在准备当前视频";
+                store.saveFromSidebar(fresh);
+                main = fresh;
+                mainChanged = true;
+            } else if (cleanTitle.isEmpty() && main.openedTitle != null) {
+                cleanTitle = main.openedTitle.trim();
+            }
+            if (store.getMeta(draftId) == null) {
+                AgentModels.Chat draft = newSidebarChat(id, cleanTitle, model, nowMs);
+                draft.id = draftId;
+                draft.title = chatTitle(cleanTitle) + " · 初稿";
+                draft.openedBvid = id;
+                draft.openedTitle = cleanTitle;
+                draft.note = "AI 陪看 · 正在生成初稿…";
+                store.saveFromSidebar(draft);
+            }
+            if (store.getMeta(qaId) == null) {
+                AgentModels.Chat qa = newSidebarChat(id, cleanTitle, model, nowMs);
+                qa.id = qaId;
+                qa.title = qaChatTitle(cleanTitle);
+                qa.openedBvid = id;
+                qa.openedTitle = cleanTitle;
+                qa.systemPrompt = "";
+                qa.state = "idle";
+                qa.note = QA_NOTE_EMPTY;
+                qa.messages = new JSONArray();
+                qa.steps = new ArrayList<>();
+                store.saveFromSidebar(qa);
+                qaChanged = true;
+            }
+        }
+        if (engine != null) {
+            if (mainChanged) engine.notifySidebarHistoryChanged(entryId);
+            if (qaChanged) engine.notifySidebarHistoryChanged(qaId);
         }
     }
 
@@ -502,6 +564,7 @@ final class SidebarAiService {
     static final String QA_NOTE_EMPTY = "视频问答 · 还没有提问";
     static final String QA_NOTE_RUNNING = "视频问答 · 正在回答…";
     static final String QA_NOTE_DONE = "视频问答 · 已回答";
+    private static final String PREF_VIDEO_QA_MIGRATED = "sidebar_video_qa_migrated_v1";
 
     static boolean isQaConversationEmpty(AgentModels.Chat chat) {
         return chat != null && isQaChatId(chat.id) && QA_NOTE_EMPTY.equals(chat.note);
@@ -5388,6 +5451,9 @@ final class SidebarAiService {
                 JSONObject assistant = new JSONObject();
                 assistant.put("role", "assistant");
                 assistant.put("content", asked.content == null ? "" : asked.content);
+                if (asked.reasoning != null && !asked.reasoning.isEmpty()) {
+                    assistant.put("reasoning_content", asked.reasoning);
+                }
                 JSONArray calls = new JSONArray();
                 for (AgentModels.ToolCall call : toolCalls) {
                     JSONObject fn = new JSONObject();
@@ -7390,7 +7456,12 @@ final class SidebarAiService {
                     }
                 }
                 messages.put(new JSONObject().put("role", "user").put("content", question.trim()));
-                messages.put(new JSONObject().put("role", "assistant").put("content", answer.trim()));
+                JSONObject assistantMessage = new JSONObject()
+                    .put("role", "assistant").put("content", answer.trim());
+                if (asked != null && asked.reasoning != null && !asked.reasoning.isEmpty()) {
+                    assistantMessage.put("reasoning_content", asked.reasoning);
+                }
+                messages.put(assistantMessage);
                 chat.messages = messages;
             } catch (Throwable ignored) {
             }
