@@ -14,6 +14,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -36,6 +37,7 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.util.Log;
 import android.view.GestureDetector;
@@ -2887,6 +2889,7 @@ final class CommentsPanelView extends FrameLayout {
         private int linkStart = -1;
         private int linkEnd = -1;
         private boolean linkDown;
+        private ReplyState boundReplyState;
         private final LinearLayout repliesStack;
         private final TextView replyCount;
         private final Drawable replyIcon;
@@ -3110,6 +3113,7 @@ final class CommentsPanelView extends FrameLayout {
             this.topGapToggle = showsTopSeparator ? topGapToggle : null;
             this.onLike = like;
             this.onReply = reply;
+            this.boundReplyState = state;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
@@ -3133,7 +3137,7 @@ final class CommentsPanelView extends FrameLayout {
             this.message.setMaxLines(item.textExpanded ? Integer.MAX_VALUE : 2);
             this.message.setEllipsize(item.textExpanded ? null : TextUtils.TruncateAt.END);
             this.message.setText(item.textExpanded
-                ? buildExpandedMessage(this.messageSource, item)
+                ? buildExpandedMessage(this.messageSource, availableMessageWidth())
                 : this.messageSource);
             this.message.post(new Runnable() {
                 @Override
@@ -3199,7 +3203,7 @@ final class CommentsPanelView extends FrameLayout {
             if (item.textExpanded) {
                 this.message.setMaxLines(Integer.MAX_VALUE);
                 this.message.setEllipsize(null);
-                this.message.setText(buildExpandedMessage(this.messageSource, item));
+                this.message.setText(buildExpandedMessage(this.messageSource, width));
                 return;
             }
             if (item.textCollapsed && width > 0) {
@@ -3245,61 +3249,148 @@ final class CommentsPanelView extends FrameLayout {
             });
         }
 
-        private CharSequence buildExpandedMessage(CharSequence source, CommentItem item) {
-            SpannableStringBuilder out = new SpannableStringBuilder(source == null ? "" : source);
-            int base = out.length();
-            out.append("  收起全文");
-            int textStart = base + 2;
-            int end = out.length();
-            out.setSpan(new ForegroundColorSpan(NativeTheme.TAB_PINK), textStart, end,
+        private CharSequence buildExpandedMessage(CharSequence source, int width) {
+            if (source == null) source = "";
+            int color = NativeTheme.secondary(getContext());
+            if (width <= 0) {
+                SpannableStringBuilder out = new SpannableStringBuilder(source);
+                int start = out.length();
+                out.append("  收起全文");
+                styleAction(out, start + 2, out.length(), color);
+                this.linkStart = start + 2;
+                this.linkEnd = out.length();
+                return out;
+            }
+            SpannableStringBuilder prefix = new SpannableStringBuilder(source);
+            SpannableStringBuilder suffix = new SpannableStringBuilder("收起全文");
+            styleAction(suffix, 0, suffix.length(), color);
+            float suffixW = measureTextWidth(suffix);
+            float minGap = NativeTheme.dp(getContext(), 10f);
+            Layout layout = buildMessageLayout(prefix, width);
+            int lines = layout == null ? 0 : layout.getLineCount();
+            float lastW = lines > 0 ? layout.getLineWidth(lines - 1) : 0f;
+            float slack = width - lastW - suffixW;
+            if (slack >= minGap) {
+                float useSlack = slack;
+                for (int tries = 0; tries < 4; tries += 1) {
+                    SpannableStringBuilder cand = buildWithSpacer(prefix, suffix, useSlack);
+                    Layout check = buildMessageLayout(cand, width);
+                    if (check != null && check.getLineCount() == lines) {
+                        this.linkStart = prefix.length() + 1;
+                        this.linkEnd = cand.length();
+                        return cand;
+                    }
+                    useSlack -= Math.max(1f, width * 0.002f);
+                }
+            }
+            // Not enough room on the last text line: place the collapse action on
+            // a new line, flush right.
+            SpannableStringBuilder out = new SpannableStringBuilder(prefix);
+            out.append("\n");
+            int spacerStart = out.length();
+            out.append("\u200B");
+            float lineSlack = Math.max(0f, width - suffixW - 1f);
+            out.setSpan(new WidthSpan(lineSlack), spacerStart, spacerStart + 1,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), textStart, end,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            this.linkStart = textStart;
-            this.linkEnd = end;
+            int linkStartIndex = out.length();
+            out.append(suffix);
+            this.linkStart = linkStartIndex;
+            this.linkEnd = out.length();
             return out;
         }
 
         private CharSequence buildCollapsedMessage(CharSequence source, int width) {
-            String suffix = "… 展开全文";
             if (source == null) source = "";
+            int color = NativeTheme.secondary(getContext());
+            SpannableStringBuilder suffix = new SpannableStringBuilder("… ");
+            int actionStartInSuffix = suffix.length();
+            suffix.append("展开全文");
+            styleAction(suffix, actionStartInSuffix, suffix.length(), color);
+            float suffixW = measureTextWidth(suffix);
+            float minGap = NativeTheme.dp(getContext(), 10f);
+
             int lo = 0;
             int hi = source.length();
             while (lo < hi) {
                 int mid = (lo + hi + 1) >>> 1;
                 SpannableStringBuilder candidate = new SpannableStringBuilder(source.subSequence(0, mid));
                 candidate.append(suffix);
-                if (measureMessageLines(candidate, width) <= 2) {
+                Layout candidateLayout = buildMessageLayout(candidate, width);
+                if (candidateLayout != null && candidateLayout.getLineCount() <= 2) {
                     lo = mid;
                 } else {
                     hi = mid - 1;
                 }
             }
-            int cut = lo;
+            int cut = trimCut(source, lo);
+            while (cut > 0) {
+                SpannableStringBuilder prefix = new SpannableStringBuilder(source.subSequence(0, cut));
+                Layout pl = buildMessageLayout(prefix, width);
+                int lines = pl == null ? 0 : pl.getLineCount();
+                if (lines >= 2) {
+                    float lastW = pl.getLineWidth(lines - 1);
+                    float slack = width - lastW - suffixW;
+                    if (slack >= minGap - 0.5f) {
+                        float useSlack = slack;
+                        for (int tries = 0; tries < 4; tries += 1) {
+                            SpannableStringBuilder cand = buildWithSpacer(prefix, suffix, useSlack);
+                            Layout cl = buildMessageLayout(cand, width);
+                            if (cl != null && cl.getLineCount() <= 2) {
+                                this.linkStart = prefix.length() + 1;
+                                this.linkEnd = cand.length();
+                                return cand;
+                            }
+                            useSlack -= Math.max(1f, width * 0.002f);
+                        }
+                    }
+                }
+                cut = trimCut(source, cut - 1);
+            }
+            // Defensive fallback: never fail to render the comment text.
+            SpannableStringBuilder out = new SpannableStringBuilder(source.subSequence(0, trimCut(source, lo)));
+            out.append(suffix);
+            this.linkStart = out.length() - suffix.length();
+            this.linkEnd = out.length();
+            return out;
+        }
+
+        private int trimCut(CharSequence source, int cut) {
+            if (cut > source.length()) cut = source.length();
             if (cut > 0 && cut < source.length() && Character.isHighSurrogate(source.charAt(cut - 1))) {
                 cut -= 1;
             }
             while (cut > 0 && Character.isWhitespace(source.charAt(cut - 1))) {
                 cut -= 1;
             }
-            SpannableStringBuilder out = new SpannableStringBuilder(source.subSequence(0, cut));
-            int suffixStart = out.length();
+            return Math.max(0, cut);
+        }
+
+        private SpannableStringBuilder buildWithSpacer(CharSequence prefix, CharSequence suffix, float slack) {
+            SpannableStringBuilder out = new SpannableStringBuilder(prefix);
+            if (slack > 0.5f) {
+                int start = out.length();
+                out.append("\u200B");
+                out.setSpan(new WidthSpan(slack), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
             out.append(suffix);
-            int textStart = suffixStart + 2;
-            int end = out.length();
-            out.setSpan(new ForegroundColorSpan(NativeTheme.TAB_PINK), suffixStart, end,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), textStart, end,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            this.linkStart = suffixStart;
-            this.linkEnd = end;
             return out;
         }
 
-        private int measureMessageLines(CharSequence text, int width) {
-            if (width <= 0) return 0;
+        private void styleAction(SpannableStringBuilder text, int start, int end, int color) {
+            text.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), start, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        private float measureTextWidth(CharSequence text) {
             TextPaint paint = new TextPaint(this.message.getPaint());
-            StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+            return Layout.getDesiredWidth(text, paint);
+        }
+
+        private Layout buildMessageLayout(CharSequence text, int width) {
+            if (width <= 0) return null;
+            TextPaint paint = new TextPaint(this.message.getPaint());
+            return StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(this.message.getLineSpacingExtra(), this.message.getLineSpacingMultiplier())
                 .setIncludePad(this.message.getIncludeFontPadding())
@@ -3307,7 +3398,24 @@ final class CommentsPanelView extends FrameLayout {
                 .setHyphenationFrequency(this.message.getHyphenationFrequency())
                 .setMaxLines(Integer.MAX_VALUE)
                 .build();
-            return layout.getLineCount();
+        }
+
+        private static final class WidthSpan extends ReplacementSpan {
+            private final int width;
+
+            WidthSpan(float widthPx) {
+                this.width = Math.max(0, Math.round(widthPx));
+            }
+
+            @Override // android.text.style.ReplacementSpan
+            public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+                return this.width;
+            }
+
+            @Override // android.text.style.ReplacementSpan
+            public void draw(Canvas canvas, CharSequence text, int start, int end,
+                             float x, int top, int y, int bottom, Paint paint) {
+            }
         }
 
         private boolean isMessageLinkHit(float x, float y) {
@@ -3352,6 +3460,7 @@ final class CommentsPanelView extends FrameLayout {
                 if (isMessageLinkHit(event.getX(), event.getY())) {
                     CommentItem item = this.boundItem;
                     if (item != null) {
+                        boolean wasExpanded = item.textExpanded;
                         if (item.textExpanded) {
                             item.textExpanded = false;
                             item.textCollapsed = true;
@@ -3360,6 +3469,10 @@ final class CommentsPanelView extends FrameLayout {
                             item.textCollapsed = false;
                         }
                         renderMessage(item);
+                        if (wasExpanded && this.boundReplyState != null
+                            && this.boundReplyState.expanded && this.onToggle != null) {
+                            this.onToggle.run();
+                        }
                     }
                 }
                 return true;
