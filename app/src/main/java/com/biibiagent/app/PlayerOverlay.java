@@ -83,6 +83,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     // Portrait fullscreen: lift the progress panel above the bottom-left/right buttons.
     private static final float FULLSCREEN_PANEL_BOTTOM_DP = 46.0f;
     static final String PREF_GUIDE_EDGE = "player_guide_edge_v1";
+    static final String PREF_GUIDE_HALF_CONTROLS = "player_guide_half_v1";
     static final String PREF_GUIDE_FULLSCREEN = "player_guide_full_v1";
     static final String PREF_GUIDE_AR = "player_guide_ar_v1";
     static final String PREF_GUIDE_LANDSCAPE = "player_guide_landscape_v1";
@@ -2842,7 +2843,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.activeCoach != null) {
             int phase = this.activeCoach.getPhase();
             boolean fullOrLandscape = mode == TUTORIAL_MODE_FULL || mode == TUTORIAL_MODE_LANDSCAPE;
-            boolean valid = ((phase == PlayerFullscreenCoachView.PHASE_GENERAL
+            boolean valid = (phase == PlayerFullscreenCoachView.PHASE_HALF_CONTROLS
+                    && mode == TUTORIAL_MODE_HALF)
+                || ((phase == PlayerFullscreenCoachView.PHASE_GENERAL
                     || phase == PlayerFullscreenCoachView.PHASE_AR_ASK) && fullOrLandscape)
                 || (phase == PlayerFullscreenCoachView.PHASE_LANDSCAPE_SWIPE
                     && mode == TUTORIAL_MODE_LANDSCAPE);
@@ -2865,6 +2868,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (mode == TUTORIAL_MODE_HALF) {
             if (!prefs.getBoolean(PREF_GUIDE_EDGE, false)) {
                 showGuide(PlayerVisualGuideView.TYPE_EDGE_SWIPE, false);
+                return;
+            }
+            if (!prefs.getBoolean(PREF_GUIDE_HALF_CONTROLS, false)) {
+                showCoach(PlayerFullscreenCoachView.PHASE_HALF_CONTROLS);
                 return;
             }
         } else {
@@ -2914,8 +2921,27 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void showCoach(int phase) {
         if (this.activeCoach != null || this.activeGuide != null || this.closing || this.destroyed) return;
+        RectF[] halfTargets = null;
+        if (phase == PlayerFullscreenCoachView.PHASE_HALF_CONTROLS) {
+            // The half-screen guide points at the real bottom controls, so make
+            // sure they are visible before measuring their screen rects.
+            if (this.quickBarVisible) hideQuickBar();
+            if (this.controlsVisible) {
+                this.controlsVisible = false;
+                this.bottomPanel.setVisibility(GONE);
+                this.panelBlur.setVisibility(GONE);
+                this.seekBubble.setVisibility(GONE);
+            }
+            updateFullscreenButton();
+            updateOrientationToggle();
+            halfTargets = halfControlsCoachTargets();
+            if (halfTargets == null) {
+                resumeAfterTutorial();
+                return;
+            }
+        }
         pauseForTutorial();
-        PlayerFullscreenCoachView coach = new PlayerFullscreenCoachView(getContext(), phase,
+        PlayerFullscreenCoachView coach = new PlayerFullscreenCoachView(getContext(), phase, halfTargets,
             new PlayerFullscreenCoachView.Listener() {
                 @Override
                 public void onDone(PlayerFullscreenCoachView view) {
@@ -2940,9 +2966,35 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         postTutorialSync();
     }
 
+    private RectF[] halfControlsCoachTargets() {
+        View[] views = {
+            this.orientationToggle,
+            this.commentActionButton,
+            this.danmakuActionButton,
+            this.fullscreenButton
+        };
+        int[] rootLoc = new int[2];
+        getLocationInWindow(rootLoc);
+        RectF[] rects = new RectF[views.length];
+        for (int i = 0; i < views.length; i += 1) {
+            View view = views[i];
+            if (view == null || view.getVisibility() != VISIBLE
+                || view.getWidth() <= 0 || view.getHeight() <= 0) {
+                return null;
+            }
+            int[] loc = new int[2];
+            view.getLocationInWindow(loc);
+            float left = loc[0] - rootLoc[0];
+            float top = loc[1] - rootLoc[1];
+            rects[i] = new RectF(left, top, left + view.getWidth(), top + view.getHeight());
+        }
+        return rects;
+    }
+
     private static String prefKeyForCoachPhase(int phase) {
         if (phase == PlayerFullscreenCoachView.PHASE_GENERAL) return PREF_GUIDE_FULLSCREEN;
         if (phase == PlayerFullscreenCoachView.PHASE_AR_ASK) return PREF_GUIDE_AR;
+        if (phase == PlayerFullscreenCoachView.PHASE_HALF_CONTROLS) return PREF_GUIDE_HALF_CONTROLS;
         return PREF_GUIDE_LANDSCAPE;
     }
 

@@ -25,6 +25,14 @@ final class PlayerFullscreenCoachView extends View {
     static final int PHASE_GENERAL = 1;
     static final int PHASE_LANDSCAPE_SWIPE = 2;
     static final int PHASE_AR_ASK = 3;
+    static final int PHASE_HALF_CONTROLS = 4;
+
+    private static final String[][] HALF_CONTROL_STEPS = {
+        {"播放方向 · 两种模式", "点击切换：自由模式自动旋转，弹窗模式先询问再旋转。"},
+        {"发送评论", "写下想说的话，发送后会出现在评论区。"},
+        {"发送弹幕", "发一条弹幕，按当前播放时间实时飘过画面。"},
+        {"全屏播放", "点击进入全屏观看，再点一次返回半屏。"}
+    };
 
     interface Listener {
         void onDone(PlayerFullscreenCoachView view);
@@ -41,6 +49,8 @@ final class PlayerFullscreenCoachView extends View {
 
     private final int phase;
     private final Listener listener;
+    private final RectF[] halfTargets;
+    private int halfStep;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -59,10 +69,16 @@ final class PlayerFullscreenCoachView extends View {
     private float animPhase;
 
     PlayerFullscreenCoachView(Context context, int phase, Listener listener) {
+        this(context, phase, null, listener);
+    }
+
+    PlayerFullscreenCoachView(Context context, int phase, RectF[] halfTargets, Listener listener) {
         super(context);
         this.phase = phase == PHASE_LANDSCAPE_SWIPE ? PHASE_LANDSCAPE_SWIPE
-            : (phase == PHASE_AR_ASK ? PHASE_AR_ASK : PHASE_GENERAL);
+            : (phase == PHASE_AR_ASK ? PHASE_AR_ASK
+            : (phase == PHASE_HALF_CONTROLS ? PHASE_HALF_CONTROLS : PHASE_GENERAL));
         this.listener = listener;
+        this.halfTargets = halfTargets;
         clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
         textPaint.setTextAlign(Paint.Align.CENTER);
         setClickable(true);
@@ -121,7 +137,12 @@ final class PlayerFullscreenCoachView extends View {
             invalidate();
             if (hit) {
                 Haptics.tap(this);
-                dismiss();
+                if (phase == PHASE_HALF_CONTROLS && halfStep < HALF_CONTROL_STEPS.length - 1) {
+                    halfStep += 1;
+                    invalidate();
+                } else {
+                    dismiss();
+                }
             }
             return true;
         }
@@ -138,7 +159,9 @@ final class PlayerFullscreenCoachView extends View {
         int width = getWidth();
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
-        if (phase == PHASE_LANDSCAPE_SWIPE) {
+        if (phase == PHASE_HALF_CONTROLS) {
+            drawHalfControlsPhase(canvas, width, height);
+        } else if (phase == PHASE_LANDSCAPE_SWIPE) {
             drawLandscapeSwipePhase(canvas, width, height);
         } else if (phase == PHASE_AR_ASK) {
             drawArAskPhase(canvas, width, height);
@@ -176,6 +199,148 @@ final class PlayerFullscreenCoachView extends View {
             "点击返回半屏播放", rightX - dp(30f), sideTop, width);
         // Keep the action button in the central column, a little lower under the main hint.
         drawButtonAt(canvas, width, centerCardTop + dp(50f) + dp(46f), landscape ? "下一步" : "知道了");
+    }
+
+    private void drawHalfControlsPhase(Canvas canvas, int width, int height) {
+        if (halfTargets == null || halfTargets.length < HALF_CONTROL_STEPS.length) {
+            drawButtonAt(canvas, width, bottomButtonTop(height), "知道了");
+            return;
+        }
+        int step = Math.max(0, Math.min(halfStep, HALF_CONTROL_STEPS.length - 1));
+        String title = HALF_CONTROL_STEPS[step][0];
+        String body = HALF_CONTROL_STEPS[step][1];
+
+        RectF target = new RectF(halfTargets[step]);
+        float expand = dp(5f);
+        target.inset(-expand, -expand);
+        float clearRadius = Math.min(target.width(), target.height()) / 2f;
+
+        // Gray scrim with the real button cut out, matching the fullscreen coach.
+        int layer = canvas.saveLayer(0f, 0f, width, height, null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(SCRIM_COLOR);
+        canvas.drawRect(0f, 0f, width, height, paint);
+        canvas.drawRoundRect(target, clearRadius, clearRadius, clearPaint);
+        canvas.restoreToCount(layer);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f, dp(1.2f)));
+        paint.setColor(0x59FFFFFF);
+        canvas.drawRoundRect(target, clearRadius, clearRadius, paint);
+
+        float padH = dp(18f);
+        float side = Math.max(dp(16f), dp(28f));
+        float cardW = Math.min(width - side * 2f, dp(360f));
+        float cardCenterX = width / 2f;
+        float cardLeft = cardCenterX - cardW / 2f;
+        float textW = cardW - padH * 2f;
+        float lineH = dp(18f);
+        float titleH = dp(22f);
+        float footerH = dp(36f);
+        float cardH = dp(15f) + titleH + dp(6f) + lineH * 2f + dp(12f) + footerH + dp(15f);
+
+        float rowTop = halfTargets[0].top;
+        for (int i = 1; i < halfTargets.length; i += 1) {
+            rowTop = Math.min(rowTop, halfTargets[i].top);
+        }
+        float cardTop = rowTop - dp(18f) - cardH;
+        float minTop = dp(28f);
+        if (cardTop < minTop) cardTop = minTop;
+        float cardBottom = cardTop + cardH;
+        cardRect.set(cardLeft, cardTop, cardLeft + cardW, cardBottom);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(CARD_COLOR);
+        canvas.drawRoundRect(cardRect, dp(16f), dp(16f), paint);
+
+        // Tiny tail pointing down at the highlighted button.
+        float tipY = Math.min(cardBottom + dp(8f), rowTop - dp(3f));
+        if (tipY > cardBottom + dp(1f)) {
+            float ax = Math.max(cardLeft + dp(24f), Math.min(target.centerX(), cardRect.right - dp(24f)));
+            Path tail = new Path();
+            tail.moveTo(ax - dp(7f), cardBottom - dp(0.5f));
+            tail.lineTo(ax, tipY);
+            tail.lineTo(ax + dp(7f), cardBottom - dp(0.5f));
+            tail.close();
+            canvas.drawPath(tail, paint);
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f, dp(0.8f)));
+        paint.setColor(CARD_STROKE);
+        canvas.drawRoundRect(cardRect, dp(16f), dp(16f), paint);
+
+        float textLeft = cardLeft + padH;
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setTypeface(NativeTheme.titleTypeface());
+        textPaint.setTextSize(sp(15.5f));
+        textPaint.setColor(TITLE_COLOR);
+        Paint.FontMetrics titleFm = textPaint.getFontMetrics();
+        float titleBaseline = cardTop + dp(15f) - titleFm.ascent;
+        canvas.drawText(title, textLeft, titleBaseline, textPaint);
+
+        textPaint.setTypeface(NativeTheme.bodyTypeface());
+        textPaint.setTextSize(sp(12.5f));
+        textPaint.setColor(BODY_COLOR);
+        Paint.FontMetrics bodyFm = textPaint.getFontMetrics();
+        float bodyBaseline = titleBaseline + titleFm.descent + dp(8f) - bodyFm.ascent;
+        java.util.List<String> lines = wrapCoachText(body, textW, 2);
+        for (int i = 0; i < lines.size(); i += 1) {
+            canvas.drawText(lines.get(i), textLeft, bodyBaseline + lineH * i, textPaint);
+        }
+
+        float footerTop = cardBottom - dp(15f) - footerH;
+        float dotCenterY = footerTop + footerH / 2f;
+        float dotX = textLeft + dp(4f);
+        for (int i = 0; i < HALF_CONTROL_STEPS.length; i += 1) {
+            paint.setStyle(Paint.Style.FILL);
+            if (i == step) {
+                float w = dp(18f);
+                rect.set(dotX - dp(4f), dotCenterY - dp(3.5f), dotX - dp(4f) + w, dotCenterY + dp(3.5f));
+                paint.setColor(NativeTheme.TAB_PINK);
+                canvas.drawRoundRect(rect, dp(3.5f), dp(3.5f), paint);
+                dotX += w + dp(5f);
+            } else {
+                paint.setColor(0x33000000);
+                canvas.drawCircle(dotX, dotCenterY, dp(3f), paint);
+                dotX += dp(6f) + dp(5f);
+            }
+        }
+
+        float btnW = dp(96f);
+        float btnRight = cardRect.right - padH;
+        closeRect.set(btnRight - btnW, footerTop, btnRight, footerTop + footerH);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(closePressed ? BUTTON_PRESSED : BUTTON_COLOR);
+        canvas.drawRoundRect(closeRect, dp(18f), dp(18f), paint);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTypeface(NativeTheme.titleTypeface());
+        textPaint.setTextSize(sp(13.5f));
+        textPaint.setColor(0xFFFFFFFF);
+        Paint.FontMetrics btnFm = textPaint.getFontMetrics();
+        float btnBaseline = closeRect.centerY() - (btnFm.ascent + btnFm.descent) / 2f;
+        canvas.drawText(step < HALF_CONTROL_STEPS.length - 1 ? "下一步" : "我知道了",
+            closeRect.centerX(), btnBaseline, textPaint);
+    }
+
+    private java.util.List<String> wrapCoachText(String text, float maxWidth, int maxLines) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        int start = 0;
+        while (start < text.length() && out.size() < maxLines) {
+            int count = textPaint.breakText(text, start, text.length(), true, maxWidth, null);
+            if (count <= 0) count = 1;
+            if (start + count < text.length() && out.size() == maxLines - 1) {
+                String remain = text.substring(start);
+                while (remain.length() > 1
+                    && textPaint.measureText(remain + "…") > maxWidth) {
+                    remain = remain.substring(0, remain.length() - 1);
+                }
+                out.add(remain + "…");
+                break;
+            }
+            out.add(text.substring(start, start + count));
+            start += count;
+        }
+        return out;
     }
 
     private void drawLandscapeSwipePhase(Canvas canvas, int width, int height) {
