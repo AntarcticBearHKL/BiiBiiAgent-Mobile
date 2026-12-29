@@ -704,6 +704,20 @@ final class CommentsPanelView extends FrameLayout {
         }
     }
 
+    private void collapseRepliesIfExpanded(CommentItem item) {
+        if (item == null) return;
+        ReplyState state = this.replyStates.get(Long.valueOf(item.rpid));
+        if (state == null) return;
+        if (state.expanded || state.pendingExpand) {
+            state.pendingExpand = false;
+            state.collapseRequested = state.loading;
+            if (state.expanded) {
+                state.expanded = false;
+                commitRowChange(item.rpid);
+            }
+        }
+    }
+
     /** First tap expands collapsed text; later taps toggle the reply thread. */
     private void activateComment(CommentItem item) {
         if (item == null) return;
@@ -845,8 +859,10 @@ final class CommentsPanelView extends FrameLayout {
             state.total = total;
             this.replyStates.put(Long.valueOf(item.rpid), state);
         }
+        state.collapseRequested = false;
         if (state.expanded) {
             state.expanded = false;
+            state.collapseRequested = state.loading;
             commitRowChange(item.rpid);
             return;
         }
@@ -976,7 +992,11 @@ final class CommentsPanelView extends FrameLayout {
         boolean z = false;
         current.loading = false;
         current.userLoading = false;
-        if (!expand && !current.pendingExpand) {
+        if (current.collapseRequested) {
+            current.collapseRequested = false;
+            wantsExpand = false;
+            current.pendingExpand = false;
+        } else if (!expand && !current.pendingExpand) {
             wantsExpand = false;
         } else {
             wantsExpand = true;
@@ -1488,6 +1508,11 @@ final class CommentsPanelView extends FrameLayout {
                     public void run() {
                         CommentsPanelView.this.showReplyDialog(item, item.rpid, false);
                     }
+                }, new RunnableAction() {
+                    @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                    public void run() {
+                        CommentsPanelView.this.collapseRepliesIfExpanded(item);
+                    }
                 });
             }
         }
@@ -1598,6 +1623,7 @@ final class CommentsPanelView extends FrameLayout {
         boolean userLoading;
         int nextPage;
         boolean pendingExpand;
+        boolean collapseRequested;
         boolean serverMore;
         int total;
         int visible;
@@ -2889,7 +2915,7 @@ final class CommentsPanelView extends FrameLayout {
         private int linkStart = -1;
         private int linkEnd = -1;
         private boolean linkDown;
-        private ReplyState boundReplyState;
+        private RunnableAction onCollapseReplies;
         private final LinearLayout repliesStack;
         private final TextView replyCount;
         private final Drawable replyIcon;
@@ -3109,11 +3135,11 @@ final class CommentsPanelView extends FrameLayout {
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image,
                      boolean showsTopSeparator, RunnableAction topGapToggle, RunnableAction like,
-                     RunnableAction reply) {
+                     RunnableAction reply, RunnableAction collapseReplies) {
             this.topGapToggle = showsTopSeparator ? topGapToggle : null;
             this.onLike = like;
             this.onReply = reply;
-            this.boundReplyState = state;
+            this.onCollapseReplies = collapseReplies;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
@@ -3468,9 +3494,8 @@ final class CommentsPanelView extends FrameLayout {
                             item.textCollapsed = false;
                         }
                         renderMessage(item);
-                        if (wasExpanded && this.boundReplyState != null
-                            && this.boundReplyState.expanded && this.onToggle != null) {
-                            this.onToggle.run();
+                        if (wasExpanded && this.onCollapseReplies != null) {
+                            this.onCollapseReplies.run();
                         }
                     }
                 }
