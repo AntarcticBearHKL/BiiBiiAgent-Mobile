@@ -124,6 +124,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean playerPromptSideLying = false;
     private boolean playerPhysicalLandscape = false;
     private boolean playerPhysicalSideLying = false;
+    // After a prompt-entered side-lying session returns to portrait on physical
+    // landscape, keep the landscape prompt suppressed until upright portrait.
+    private boolean playerSideLyingExitSuppressed = false;
     private int lastKnownOrientationDegrees = -1;
     // Hysteresis for sensor-driven landscape rotation: enter only near a clear
     // sideways angle, exit only near portrait, and hold the transition briefly.
@@ -1293,6 +1296,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.playerPromptSideLying = false;
             this.playerPhysicalLandscape = false;
             this.playerPhysicalSideLying = false;
+            this.playerSideLyingExitSuppressed = false;
             this.lastKnownOrientationDegrees = -1;
             resetOrientationLandscapeState();
             int startOrientation = PlaybackOrientation.requestedOrientation(PlaybackOrientation.mode(this));
@@ -1393,6 +1397,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptSideLying = false;
         this.playerPhysicalLandscape = false;
         this.playerPhysicalSideLying = false;
+        this.playerSideLyingExitSuppressed = false;
         this.lastKnownOrientationDegrees = -1;
         resetOrientationLandscapeState();
         this.playerOpening = false;
@@ -1482,6 +1487,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptSideLying = false;
         this.playerPhysicalLandscape = false;
         this.playerPhysicalSideLying = false;
+        this.playerSideLyingExitSuppressed = false;
         resetOrientationLandscapeState();
         if (this.overlay != null) {
             this.overlay.setRotatePromptVisible(false);
@@ -1799,6 +1805,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                                 MainActivity.this.playerPromptSideLying = false;
                                 MainActivity.this.playerPhysicalLandscape = false;
                                 MainActivity.this.playerPhysicalSideLying = false;
+                                MainActivity.this.playerSideLyingExitSuppressed =
+                                    sideLyingSessionEnded && !uprightPortrait;
                                 MainActivity.this.playerLandscapeSuppressed = false;
                                 // Returning to portrait from prompt-entered landscape:
                                 // clear the latched orientation immediately so the
@@ -1821,6 +1829,16 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                             }
                             return;
                         }
+                        if (MainActivity.this.playerSideLyingExitSuppressed) {
+                            // Side-lying was entered from a 180° prompt and the phone
+                            // just went back to physical landscape: return to portrait
+                            // without immediately asking "横屏观看". Re-arm only after
+                            // the phone is upright again.
+                            if (uprightPortrait) {
+                                MainActivity.this.playerSideLyingExitSuppressed = false;
+                            }
+                            return;
+                        }
                         if (landscapeLike && !isLandscapeConfiguration()) {
                             int rotation = sideLying ? 180
                                 : (MainActivity.this.orientationStableState == ORIENTATION_STATE_LANDSCAPE_270 ? 270 : 90);
@@ -1840,6 +1858,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                             // Only returning to upright portrait resets the prompt for the next rotation.
                             MainActivity.this.playerPhysicalLandscape = false;
                             MainActivity.this.playerPhysicalSideLying = false;
+                            MainActivity.this.playerSideLyingExitSuppressed = false;
                             if (MainActivity.this.overlay != null) {
                                 MainActivity.this.overlay.setRotatePromptVisible(false);
                             }
@@ -3139,6 +3158,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.playerPromptSideLying = false;
         this.playerPhysicalLandscape = false;
         this.playerPhysicalSideLying = false;
+        this.playerSideLyingExitSuppressed = false;
         this.lastKnownOrientationDegrees = -1;
         resetOrientationLandscapeState();
         try {
