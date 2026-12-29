@@ -523,10 +523,15 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                 ProviderSettingsActivity.open(SettingsHomeView.this.context);
             }
         });
-        addRootNavigation("重置教程", null, new Runnable() {
+        final LinearLayout[] resetRow = new LinearLayout[1];
+        resetRow[0] = addRootNavigation("重置教程", null, new Runnable() {
             @Override // java.lang.Runnable
             public void run() {
                 SettingsHomeView.this.host.settingsResetTutorials();
+                if (resetRow[0] != null && resetRow[0].getChildCount() > 0
+                    && resetRow[0].getChildAt(0) instanceof TextView) {
+                    ((TextView) resetRow[0].getChildAt(0)).setText("重置成功");
+                }
             }
         });
         addCategory("账号", 6);
