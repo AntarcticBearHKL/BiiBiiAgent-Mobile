@@ -136,8 +136,10 @@ final class FrostedInputDialog {
         GradientDrawable inputBg = NativeTheme.rounded(dark ? 0x1FFFFFFF : 0x11000000, NativeTheme.dp(themed, 14.0f));
         inputBg.setStroke(Math.max(1, NativeTheme.dp(themed, 0.6f)), NativeTheme.hairline(themed));
         input.setBackground(inputBg);
+        input.setMinHeight(0);
+        input.setMinimumHeight(0);
         int inH = NativeTheme.dp(themed, 14.0f);
-        int inV = NativeTheme.dp(themed, 12.0f);
+        int inV = NativeTheme.dp(themed, 10.0f);
         input.setPadding(inH, inV, inH, inV);
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(-1, -2);
         inputLp.topMargin = NativeTheme.dp(themed, 14.0f);
@@ -223,8 +225,16 @@ final class FrostedInputDialog {
         border.setFocusable(false);
         card.addView(border, new FrameLayout.LayoutParams(-1, -1));
 
-        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        // The glass layer is MATCH_PARENT, so the card must have an explicit
+        // measured height; wrapping a MATCH_PARENT child would stretch the
+        // dialog card to the full screen height.
         int side = NativeTheme.dp(themed, 22.0f);
+        int screenW = themed.getResources().getDisplayMetrics().widthPixels;
+        int cardW = Math.max(1, screenW - side * 2);
+        content.measure(
+            View.MeasureSpec.makeMeasureSpec(cardW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(-1, content.getMeasuredHeight(), Gravity.CENTER);
         cardLp.leftMargin = side;
         cardLp.rightMargin = side;
         root.addView(card, cardLp);
