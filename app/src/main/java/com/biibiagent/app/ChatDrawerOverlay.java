@@ -1218,7 +1218,9 @@ class ChatDrawerOverlay extends FrameLayout {
         panel.addView(hairline(), new LinearLayout.LayoutParams(-1, 1));
 
         this.historyTabWrap = new FrameLayout(context);
-        this.historyTabWrap.setPadding(dp(13), dp(13), dp(13), dp(13));
+        // Match the 10dp outer padding of the four-button shortcut row above so the
+        // three category tabs span exactly the same total width, edge to edge.
+        this.historyTabWrap.setPadding(dp(10), dp(13), dp(10), dp(13));
         this.historyTabIndicator = new View(context);
         GradientDrawable indicatorBg = NativeTheme.rounded(NativeTheme.tabPill(context, isDark()), dp(10));
         this.historyTabIndicator.setBackground(indicatorBg);
@@ -1230,17 +1232,15 @@ class ChatDrawerOverlay extends FrameLayout {
         this.historyTabNew = historyCategoryTab("新建", HISTORY_CATEGORY_NEW);
         this.historyTabNew.setContentDescription("新建对话");
         this.historyTabChat = historyCategoryTab("对话历史", HISTORY_CATEGORY_CHAT);
+        // Same 4dp inter-item gap as the four-button row above; no outer margins so
+        // the first/last tabs line up with the first/last shortcut buttons.
         LinearLayout.LayoutParams videoTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        videoTabLp.leftMargin = dp(3);
-        videoTabLp.rightMargin = dp(3);
         categoryTabs.addView(this.historyTabVideo, videoTabLp);
         LinearLayout.LayoutParams newTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        newTabLp.leftMargin = dp(3);
-        newTabLp.rightMargin = dp(3);
+        newTabLp.leftMargin = dp(4);
         categoryTabs.addView(this.historyTabNew, newTabLp);
         LinearLayout.LayoutParams chatTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        chatTabLp.leftMargin = dp(3);
-        chatTabLp.rightMargin = dp(3);
+        chatTabLp.leftMargin = dp(4);
         categoryTabs.addView(this.historyTabChat, chatTabLp);
         this.historyTabWrap.addView(categoryTabs, new FrameLayout.LayoutParams(-1, dp(42)));
         this.historyTabWrap.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
