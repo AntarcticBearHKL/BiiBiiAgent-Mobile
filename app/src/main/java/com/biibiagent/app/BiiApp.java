@@ -9,6 +9,7 @@ public final class BiiApp extends Application {
     public void onCreate() {
         super.onCreate();
         Diagnostics.init(this);
+        Telemetry.installCrashHandler(this);
     }
 
     @Override

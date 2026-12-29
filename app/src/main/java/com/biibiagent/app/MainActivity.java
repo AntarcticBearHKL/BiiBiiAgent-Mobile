@@ -228,6 +228,13 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.api = new BiliApi(this, this.cookies);
         }
         this.extras = new BiliExtras(this.cookies, this.api);
+        if (this.cookies != null && this.cookies.loggedIn()) {
+            try {
+                String telemetryUser = this.cookies.get("DedeUserID");
+                Telemetry.reportDeviceAsync(this, telemetryUser == null ? "" : telemetryUser);
+            } catch (Throwable ignored) {
+            }
+        }
         if (this.tabBar != null) {
             this.tabBar.setEngine(AgentEngine.get(this, this.cookies, this.api, this.extras));
         }
@@ -3417,6 +3424,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     /* JADX INFO: Access modifiers changed from: private */
     public void lambda$showLogin$22() {
         Toast.makeText(this, "登录成功", 0).show();
+        try {
+            String telemetryUser = this.cookies == null ? "" : this.cookies.get("DedeUserID");
+            Telemetry.reportDeviceAsync(this, telemetryUser == null ? "" : telemetryUser);
+        } catch (Throwable ignored) {
+        }
         if (this.following != null) {
             this.following.reload();
         }
