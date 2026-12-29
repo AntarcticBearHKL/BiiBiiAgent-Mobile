@@ -114,6 +114,7 @@ final class CommentsPanelView extends FrameLayout {
     private final Set<Long> prefetchedReplies;
     private final ExecutorService replyPool;
     private final Map<Long, ReplyState> replyStates;
+    private final Set<Long> likePending;
     private final ArrayDeque<CommentItem> replyPrefetchQueue;
     private boolean replyPrefetchActive;
     private View.OnLayoutChangeListener pendingAnchorListener;
@@ -165,6 +166,7 @@ final class CommentsPanelView extends FrameLayout {
         this.replyPool = Executors.newFixedThreadPool(3);
         this.main = new Handler(Looper.getMainLooper());
         this.replyStates = new HashMap();
+        this.likePending = new HashSet();
         this.prefetchedReplies = new HashSet();
         this.replyPrefetchQueue = new ArrayDeque();
         this.commentsGeneration = 0;
@@ -610,6 +612,54 @@ final class CommentsPanelView extends FrameLayout {
         if (!rows.isEmpty()) {
             enqueueReplyPrefetches(rows, reset ? REPLY_PREFETCH_START_DELAY_MS : 0L);
         }
+    }
+
+    private void notifyLikeChanged(long rpid) {
+        if (this.destroyed) return;
+        for (int i = 0; i < this.adapter.rows.size(); i++) {
+            Row row = this.adapter.rows.get(i);
+            if ((row.type == 0 || row.type == 1) && row.item.rpid == rpid) {
+                this.adapter.notifyItemChanged(i);
+            }
+        }
+    }
+
+    /**
+     * Like / un-like one root comment or one reply. The item instance lives either
+     * in adapter.comments, in a row template, or in ReplyState.items, so mutating
+     * it in place keeps all caches and reply lists in sync; the network result
+     * only rolls the optimistic change back on failure.
+     */
+    public void toggleLike(final CommentItem item) {
+        if (item == null || item.rpid <= 0) return;
+        final long key = item.rpid;
+        if (!this.likePending.add(Long.valueOf(key))) return;
+        final boolean oldLiked = item.liked;
+        final int oldLike = item.like;
+        final boolean target = !oldLiked;
+        item.liked = target;
+        item.like = Math.max(0, oldLike + (target ? 1 : -1));
+        notifyLikeChanged(key);
+        this.pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                final JSONObject result = CommentsPanelView.this.extras.likeReply(
+                    CommentsPanelView.this.aid, key, target);
+                CommentsPanelView.this.main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        CommentsPanelView.this.likePending.remove(Long.valueOf(key));
+                        boolean ok = result != null && result.optBoolean("ok", false);
+                        if (ok) return;
+                        item.liked = oldLiked;
+                        item.like = oldLike;
+                        CommentsPanelView.this.notifyLikeChanged(key);
+                        String message = result == null ? "点赞失败" : result.optString("error", "点赞失败");
+                        Toast.makeText(CommentsPanelView.this.context, message, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     private void enqueueReplyPrefetches(List<CommentItem> comments, long initialDelayMs) {
@@ -1288,6 +1338,11 @@ final class CommentsPanelView extends FrameLayout {
                     public final void run() {
                         this.f$0.lambda$onBindViewHolder$1(row);
                     }
+                }, new RunnableAction() {
+                    @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                    public void run() {
+                        CommentsPanelView.this.toggleLike(row.item);
+                    }
                 });
             } else {
                 if (row.type == 2) {
@@ -1326,7 +1381,12 @@ final class CommentsPanelView extends FrameLayout {
                     public final void run() {
                         this.f$0.lambda$onBindViewHolder$4(item);
                     }
-                }, image, position != 0, topGapToggle);
+                }, image, position != 0, topGapToggle, new RunnableAction() {
+                    @Override // com.biibiagent.app.CommentsPanelView.RunnableAction
+                    public void run() {
+                        CommentsPanelView.this.toggleLike(item);
+                    }
+                });
             }
         }
 
@@ -1367,6 +1427,7 @@ final class CommentsPanelView extends FrameLayout {
         String avatar = "";
         String message = "";
         int like = 0;
+        boolean liked = false;
         int rcount = 0;
         long time = 0;
         String location = "";
@@ -1384,6 +1445,8 @@ final class CommentsPanelView extends FrameLayout {
             item.avatar = json.optString("avatar", "");
             item.message = json.optString("message", "");
             item.like = json.optInt("like", 0);
+            item.liked = json.optInt("action", 0) == 1
+                || (!json.has("action") && json.optBoolean("liked", false));
             item.rcount = json.optInt("rcount", 0);
             item.time = json.optLong("time", 0L);
             item.location = json.optString("location", "");
@@ -2579,6 +2642,7 @@ final class CommentsPanelView extends FrameLayout {
         private final TextView message;
         private final TextView name;
         private final TextView time;
+        private RunnableAction onLike;
 
         ReplyRow(Context context) {
             super(context);
@@ -2624,6 +2688,15 @@ final class CommentsPanelView extends FrameLayout {
             metricRow.addView(this.location, new LinearLayout.LayoutParams(0, -2, 1.5f));
             this.likes = CommentRow.metric(context);
             this.likes.setTextSize(2, 12.0f);
+            this.likes.setClickable(true);
+            this.likes.setFocusable(true);
+            this.likes.setPadding(NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f));
+            this.likes.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (ReplyRow.this.onLike != null) ReplyRow.this.onLike.run();
+                }
+            });
             metricRow.addView(this.likes, new LinearLayout.LayoutParams(0, -2, 1.5f));
             this.time = CommentRow.metric(context);
             this.time.setTextSize(2, 12.0f);
@@ -2643,7 +2716,8 @@ final class CommentsPanelView extends FrameLayout {
             addView(this.imageStrip, stripParams);
         }
 
-        void setItem(CommentItem item, ImageAction image, final RunnableAction toggle) {
+        void setItem(CommentItem item, ImageAction image, final RunnableAction toggle, RunnableAction like) {
+            this.onLike = like;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
@@ -2654,8 +2728,11 @@ final class CommentsPanelView extends FrameLayout {
             this.location.setText(CommentRow.normalizeLocation(item.location));
             this.location.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_location, NativeTheme.tertiary(getContext())), (Drawable) null, (Drawable) null, (Drawable) null);
             this.likes.setText(" " + NativeTheme.count(item.like));
-            this.likes.setTextColor(-41867);
-            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_heart, -41867), (Drawable) null, (Drawable) null, (Drawable) null);
+            int likeTint = item.liked ? NativeTheme.TAB_PINK : NativeTheme.tertiary(getContext());
+            this.likes.setTextColor(likeTint);
+            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                CommentsPanelView.tinted(getContext(), item.liked ? R.drawable.ic_heart : R.drawable.ic_heart_outline, likeTint),
+                (Drawable) null, (Drawable) null, (Drawable) null);
             this.time.setText(NativeTheme.commentTime(item.time));
             this.time.setTextColor(NativeTheme.freshnessColor(item.time));
             this.time.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_clock, NativeTheme.freshnessColor(item.time)), (Drawable) null, (Drawable) null, (Drawable) null);
@@ -2702,6 +2779,7 @@ final class CommentsPanelView extends FrameLayout {
         private final TextView time;
         private int timeIconColor = Integer.MIN_VALUE;
         private RunnableAction topGapToggle;
+        private RunnableAction onLike;
         private boolean downInTopGap;
 
         CommentRow(Context context) {
@@ -2752,7 +2830,15 @@ final class CommentsPanelView extends FrameLayout {
             this.location.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(context, R.drawable.ic_location, NativeTheme.tertiary(context)), (Drawable) null, (Drawable) null, (Drawable) null);
             metricRow.addView(this.location, new LinearLayout.LayoutParams(0, -2, 1.5f));
             this.likes = metric(context);
-            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(context, R.drawable.ic_heart, -41867), (Drawable) null, (Drawable) null, (Drawable) null);
+            this.likes.setClickable(true);
+            this.likes.setFocusable(true);
+            this.likes.setPadding(NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f), NativeTheme.dp(context, 6.0f));
+            this.likes.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (CommentRow.this.onLike != null) CommentRow.this.onLike.run();
+                }
+            });
             metricRow.addView(this.likes, new LinearLayout.LayoutParams(0, -2, 1.5f));
             this.replyCount = metric(context);
             metricRow.addView(this.replyCount, new LinearLayout.LayoutParams(0, -2, 1.5f));
@@ -2876,8 +2962,9 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void setItem(CommentItem item, ReplyState state, RunnableAction toggle, ImageAction image,
-                     boolean showsTopSeparator, RunnableAction topGapToggle) {
+                     boolean showsTopSeparator, RunnableAction topGapToggle, RunnableAction like) {
             this.topGapToggle = showsTopSeparator ? topGapToggle : null;
+            this.onLike = like;
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
@@ -2902,7 +2989,11 @@ final class CommentsPanelView extends FrameLayout {
                 this.time.setCompoundDrawablesRelativeWithIntrinsicBounds(CommentsPanelView.tinted(getContext(), R.drawable.ic_clock, timeColor), (Drawable) null, (Drawable) null, (Drawable) null);
             }
             this.likes.setText(" " + NativeTheme.count(item.like));
-            this.likes.setTextColor(-41867);
+            int likeTint = item.liked ? NativeTheme.TAB_PINK : NativeTheme.tertiary(getContext());
+            this.likes.setTextColor(likeTint);
+            this.likes.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                CommentsPanelView.tinted(getContext(), item.liked ? R.drawable.ic_heart : R.drawable.ic_heart_outline, likeTint),
+                (Drawable) null, (Drawable) null, (Drawable) null);
             int total = item.rcount;
             if (state != null) {
                 total = Math.max(total, state.total);

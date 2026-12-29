@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
@@ -41,6 +42,8 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.PathInterpolator;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
@@ -48,6 +51,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
+import android.text.InputFilter;
+import android.view.inputmethod.InputMethodManager;
 import androidx.core.view.ViewCompat;
 import androidx.media3.common.C;
 import androidx.media3.common.MimeTypes;
@@ -131,6 +137,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private final ImageButton quickOrientationButton;
     private final TextView quickOrientationLabel;
     private final ImageButton fullscreenButton;
+    private LinearLayout bottomRightActions;
+    private ImageButton commentActionButton;
+    private ImageButton danmakuActionButton;
     private LinearLayout orientationToggle;
     private ImageView orientationToggleIcon;
     private TextView orientationToggleLabel;
@@ -947,12 +956,33 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         quickParams.bottomMargin = NativeTheme.dp(context, 18.0f);
         this.videoStage.addView(this.quickBar, quickParams);
         updateQuickOrientation(PlaybackOrientation.mode(context));
+        this.bottomRightActions = new LinearLayout(context);
+        this.bottomRightActions.setOrientation(LinearLayout.HORIZONTAL);
+        this.bottomRightActions.setGravity(Gravity.CENTER_VERTICAL);
+        this.commentActionButton = createActionButton(R.drawable.ic_player_comment, "发送评论", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Haptics.tap(view);
+                showSendDialog(false);
+            }
+        });
+        this.danmakuActionButton = createActionButton(R.drawable.ic_player_danmaku, "发送弹幕", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Haptics.tap(view);
+                showSendDialog(true);
+            }
+        });
         this.fullscreenButton = createFullscreenButton();
-        FrameLayout.LayoutParams fullscreenParams = new FrameLayout.LayoutParams(NativeTheme.dp(context, 44.0f), NativeTheme.dp(context, 44.0f));
+        int actionSize = NativeTheme.dp(context, 44.0f);
+        this.bottomRightActions.addView(this.commentActionButton, new LinearLayout.LayoutParams(actionSize, actionSize));
+        this.bottomRightActions.addView(this.danmakuActionButton, new LinearLayout.LayoutParams(actionSize, actionSize));
+        this.bottomRightActions.addView(this.fullscreenButton, new LinearLayout.LayoutParams(actionSize, actionSize));
+        FrameLayout.LayoutParams fullscreenParams = new FrameLayout.LayoutParams(-2, actionSize);
         fullscreenParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-        fullscreenParams.rightMargin = NativeTheme.dp(context, 10.0f);
-        fullscreenParams.bottomMargin = NativeTheme.dp(context, 10.0f);
-        this.videoStage.addView(this.fullscreenButton, fullscreenParams);
+        fullscreenParams.rightMargin = NativeTheme.dp(context, 6.0f);
+        fullscreenParams.bottomMargin = NativeTheme.dp(context, 6.0f);
+        this.videoStage.addView(this.bottomRightActions, fullscreenParams);
         this.orientationToggle = createOrientationToggle();
         FrameLayout.LayoutParams orientationParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 40.0f));
         orientationParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
@@ -4591,9 +4621,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
                 Haptics.tap(view);
-                if (PlayerOverlay.this.fullscreenButton != null) {
-                    PlayerOverlay.this.fullscreenButton.setVisibility(8);
-                }
+                PlayerOverlay.this.setBottomActionsVisible(false);
                 if (PlayerOverlay.this.landscapeStage) {
                     PlayerOverlay.this.minimizeLandscape();
                 } else if (PlayerOverlay.this.portraitFullscreen) {
@@ -4608,9 +4636,126 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void minimizeLandscape() {
         returnToHalfScreen();
-        if (this.fullscreenButton != null) {
-            this.fullscreenButton.setVisibility(8);
+        setBottomActionsVisible(false);
+    }
+
+    private void setBottomActionsVisible(boolean visible) {
+        if (this.bottomRightActions != null) {
+            this.bottomRightActions.setVisibility(visible ? VISIBLE : GONE);
         }
+        if (this.fullscreenButton != null) {
+            this.fullscreenButton.setVisibility(visible ? VISIBLE : GONE);
+        }
+        if (this.commentActionButton != null) {
+            this.commentActionButton.setVisibility(visible ? VISIBLE : GONE);
+        }
+        if (this.danmakuActionButton != null) {
+            this.danmakuActionButton.setVisibility(visible ? VISIBLE : GONE);
+        }
+    }
+
+    private ImageButton createActionButton(int iconRes, String description, View.OnClickListener click) {
+        ImageButton button = new ImageButton(getContext());
+        button.setBackgroundColor(0);
+        button.setImageTintList(null);
+        button.setImageResource(iconRes);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int padding = NativeTheme.dp(getContext(), 10.0f);
+        button.setPadding(padding, padding, padding, padding);
+        button.setContentDescription(description);
+        button.setOnClickListener(click);
+        return button;
+    }
+
+    private void showSendDialog(final boolean danmaku) {
+        if (this.destroyed || this.closing) return;
+        Context context = getContext();
+        if (!(context instanceof Activity) && activity() == null) return;
+        final EditText input = new EditText(context);
+        input.setSingleLine(true);
+        input.setHint(danmaku ? "发一条友善的弹幕" : "发一条友善的评论");
+        input.setTextColor(NativeTheme.foreground(context));
+        input.setHintTextColor(NativeTheme.tertiary(context));
+        input.setTextSize(2, 15.0f);
+        input.setTypeface(NativeTheme.bodyTypeface());
+        input.setImeOptions(4);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(danmaku ? 100 : 1000)});
+        GradientDrawable inputBg = NativeTheme.rounded(NativeTheme.isDark(context) ? 0x1FFFFFFF : 0x14000000, NativeTheme.dp(context, 12.0f));
+        inputBg.setStroke(Math.max(1, NativeTheme.dp(context, 0.5f)), NativeTheme.hairline(context));
+        input.setBackground(inputBg);
+        int padH = NativeTheme.dp(context, 12.0f);
+        int padV = NativeTheme.dp(context, 10.0f);
+        input.setPadding(padH, padV, padH, padV);
+        FrameLayout inputBox = new FrameLayout(context);
+        inputBox.setPadding(NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 6.0f),
+            NativeTheme.dp(context, 20.0f), 0);
+        inputBox.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        final AlertDialog dialog = new AlertDialog.Builder(context)
+            .setTitle(danmaku ? "发送弹幕" : "发送评论")
+            .setView(inputBox)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("发送", null)
+            .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface d) {
+                Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (send != null) {
+                    send.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            String text = input.getText().toString().trim();
+                            if (text.isEmpty()) {
+                                Toast.makeText(context, danmaku ? "弹幕不能为空" : "评论不能为空", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            dialog.dismiss();
+                            submitUserInput(danmaku, text);
+                        }
+                    });
+                }
+                input.requestFocus();
+                InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+        dialog.show();
+    }
+
+    private void submitUserInput(final boolean danmaku, final String text) {
+        final Context context = getContext();
+        if (danmaku) {
+            long progressMs = 0L;
+            try {
+                progressMs = Math.max(0L, this.engine.player().getCurrentPosition());
+            } catch (Throwable ignored) {
+            }
+            this.danmaku.send(text, progressMs);
+            Toast.makeText(context, "弹幕已发送", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final long aid = this.item == null ? 0L : this.item.aid;
+        this.pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                final JSONObject result = PlayerOverlay.this.extras.sendComment(aid, text);
+                PlayerOverlay.this.main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean ok = result != null && result.optBoolean("ok", false);
+                        String message = ok ? "评论已发送" : (result == null ? "发送失败" : result.optString("error", "发送失败"));
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+                        if (ok && PlayerOverlay.this.commentsView != null) {
+                            PlayerOverlay.this.commentsView.load(true);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void updateFullscreenButton() {
@@ -4633,7 +4778,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         this.fullscreenButton.setImageResource(icon);
         this.fullscreenButton.setContentDescription(description);
-        this.fullscreenButton.setVisibility(show ? 0 : 8);
+        setBottomActionsVisible(show);
         updateOrientationToggle();
         updateDrawerStage();
     }
@@ -5885,10 +6030,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             if (this.quickBarVisible && y >= getHeight() - NativeTheme.dp(getContext(), 130.0f)) {
                 return false;
             }
-            if (this.fullscreenButton.getVisibility() == 0
+            if (this.bottomRightActions != null && this.bottomRightActions.getVisibility() == 0
                 && this.videoBottomPx > 0
                 && y >= this.videoBottomPx - NativeTheme.dp(getContext(), 64.0f) && y <= this.videoBottomPx
-                && x >= getWidth() - NativeTheme.dp(getContext(), 64.0f)) {
+                && x >= getWidth() - NativeTheme.dp(getContext(), 152.0f)) {
                 return false;
             }
             if (this.orientationToggle.getVisibility() == 0
@@ -5998,7 +6143,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.dim.setVisibility(8);
             this.videoBackdrop.setVisibility(8);
             this.coverBackdrop.setVisibility(8);
-            this.fullscreenButton.setVisibility(8);
+            setBottomActionsVisible(false);
             this.orientationToggle.setVisibility(8);
             applyRotatePromptState();
             setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);

@@ -1365,6 +1365,7 @@ final class BiliExtras {
             }
             row.put("emotes", emotes);
             row.put("like", reply.optInt("like", 0));
+            row.put("action", reply.optInt("action", 0));
             row.put("time", reply.optLong("ctime", 0));
             row.put("location", location);
             JSONArray pictures = new JSONArray();
@@ -2196,6 +2197,18 @@ final class BiliExtras {
                 form("fid", String.valueOf(mid), "act", on ? "1" : "2",
                     "re_src", "11", "csrf", csrf()));
             return writeResult(json, "followed", on);
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
+    JSONObject likeReply(long aid, long rpid, boolean liked) {
+        if (!canWrite()) return needLogin("请先登录");
+        try {
+            JSONObject json = post("https://api.bilibili.com/x/v2/reply/action",
+                form("oid", String.valueOf(aid), "type", "1", "rpid", String.valueOf(rpid),
+                    "action", liked ? "1" : "0", "csrf", csrf()));
+            return writeResult(json, "liked", liked);
         } catch (Throwable error) {
             return error(error);
         }
