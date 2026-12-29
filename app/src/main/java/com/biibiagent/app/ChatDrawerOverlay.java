@@ -1224,25 +1224,25 @@ class ChatDrawerOverlay extends FrameLayout {
         this.historyTabIndicator = new View(context);
         GradientDrawable indicatorBg = NativeTheme.rounded(NativeTheme.tabPill(context, isDark()), dp(10));
         this.historyTabIndicator.setBackground(indicatorBg);
+        final int tabHeight = dp(56);
         this.historyTabWrap.addView(this.historyTabIndicator,
-            new FrameLayout.LayoutParams(0, dp(42), Gravity.TOP | Gravity.START));
+            new FrameLayout.LayoutParams(0, tabHeight, Gravity.TOP | Gravity.START));
         LinearLayout categoryTabs = new LinearLayout(context);
         categoryTabs.setOrientation(LinearLayout.HORIZONTAL);
-        this.historyTabVideo = historyCategoryTab("视频", HISTORY_CATEGORY_VIDEO);
-        this.historyTabNew = historyCategoryTab("新建", HISTORY_CATEGORY_NEW);
-        this.historyTabNew.setContentDescription("新建对话");
+        this.historyTabVideo = historyCategoryTab("视频分析", HISTORY_CATEGORY_VIDEO);
+        this.historyTabNew = historyCategoryTab("新建对话", HISTORY_CATEGORY_NEW);
         this.historyTabChat = historyCategoryTab("对话历史", HISTORY_CATEGORY_CHAT);
         // Same 4dp inter-item gap as the four-button row above; no outer margins so
         // the first/last tabs line up with the first/last shortcut buttons.
-        LinearLayout.LayoutParams videoTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        LinearLayout.LayoutParams videoTabLp = new LinearLayout.LayoutParams(0, tabHeight, 1f);
         categoryTabs.addView(this.historyTabVideo, videoTabLp);
-        LinearLayout.LayoutParams newTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        LinearLayout.LayoutParams newTabLp = new LinearLayout.LayoutParams(0, tabHeight, 1f);
         newTabLp.leftMargin = dp(4);
         categoryTabs.addView(this.historyTabNew, newTabLp);
-        LinearLayout.LayoutParams chatTabLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        LinearLayout.LayoutParams chatTabLp = new LinearLayout.LayoutParams(0, tabHeight, 1f);
         chatTabLp.leftMargin = dp(4);
         categoryTabs.addView(this.historyTabChat, chatTabLp);
-        this.historyTabWrap.addView(categoryTabs, new FrameLayout.LayoutParams(-1, dp(42)));
+        this.historyTabWrap.addView(categoryTabs, new FrameLayout.LayoutParams(-1, tabHeight));
         this.historyTabWrap.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int left, int top, int right, int bottom,
