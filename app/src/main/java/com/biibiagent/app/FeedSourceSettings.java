@@ -14,16 +14,17 @@ final class FeedSourceSettings {
     }
 
     static String source(Context context) {
-        String value = NativeTheme.prefs(context).getString(KEY, WEB);
-        return APP.equals(value) ? APP : WEB;
+        // Home recommendations are fixed to the Bilibili web (WBI) source;
+        // any older stored app-feed preference is ignored.
+        return WEB;
     }
 
     static boolean useApp(Context context) {
-        return APP.equals(source(context));
+        return false;
     }
 
     static void setSource(Context context, String value) {
-        NativeTheme.prefs(context).edit().putString(KEY, APP.equals(value) ? APP : WEB).apply();
+        NativeTheme.prefs(context).edit().putString(KEY, WEB).apply();
     }
 
     static int index(Context context) {

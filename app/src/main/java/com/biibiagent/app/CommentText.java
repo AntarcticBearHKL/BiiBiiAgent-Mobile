@@ -37,7 +37,8 @@ final class CommentText {
     private CommentText() {
     }
 
-    static CharSequence build(Context context, String raw, Map<String, String> emotes, int emoteDp, TextView host) {
+    /** HTML-decoded plain comment text, with emote keys kept as their [tokens]. */
+    static String plain(String raw) {
         String text = raw == null ? "" : raw;
         if (text.indexOf('<') >= 0 || text.indexOf('&') >= 0) {
             String cached;
@@ -56,6 +57,11 @@ final class CommentText {
             }
             text = cached;
         }
+        return text;
+    }
+
+    static CharSequence build(Context context, String raw, Map<String, String> emotes, int emoteDp, TextView host) {
+        String text = plain(raw);
         if (text.isEmpty()) {
             return text;
         }

@@ -16,9 +16,9 @@ final class EqCurveView extends View {
         void onGainChanged(int index, float gain);
     }
 
-    private static final int ACCENT = 0xFF0F766E;
-    private static final int GRID = 0x140F172A;
-    private static final int LABEL = 0x990F172A;
+    private static final int ACCENT = 0xFFFB7299;
+    private static final int GRID = 0x1418181B;
+    private static final int LABEL = 0x996F7078;
     private static final float MIN_DB = -12.0f;
     private static final float MAX_DB = 12.0f;
     private final Paint paint = new Paint(1);
@@ -63,20 +63,24 @@ final class EqCurveView extends View {
         if (right <= left || bottom <= top) {
             return;
         }
+        boolean dark = NativeTheme.isDark(getContext());
+        int gridColor = dark ? 0x14FFFFFF : GRID;
+        int labelColor = dark ? 0x99A4A4AC : LABEL;
+        int zeroColor = dark ? 0xCCF4F2EE : 0xCC18181B;
         this.paint.setStyle(Paint.Style.STROKE);
         this.paint.setStrokeWidth(Math.max(1.0f, NativeTheme.dp(getContext(), 0.6f)));
-        this.paint.setColor(GRID);
+        this.paint.setColor(gridColor);
         float[] marks = {MAX_DB, 6.0f, 0.0f, -6.0f, MIN_DB};
         for (float db : marks) {
             float y = yForGain(db, top, bottom);
             canvas.drawLine(left, y, right, y, this.paint);
-            this.text.setColor(db == 0.0f ? 0xAAFFFFFF : LABEL);
+            this.text.setColor(db == 0.0f ? zeroColor : labelColor);
             this.text.setTextAlign(Paint.Align.RIGHT);
             canvas.drawText((db > 0 ? "+" : "") + ((int) db) + "dB", left - NativeTheme.dp(getContext(), 4.0f), y + NativeTheme.dp(getContext(), 3.0f), this.text);
         }
         int[] freqs = {31, 125, 500, 2000, 8000, 16000};
         this.text.setTextAlign(Paint.Align.CENTER);
-        this.text.setColor(LABEL);
+        this.text.setColor(labelColor);
         for (int f : freqs) {
             float x = xForFrequency(f, left, right);
             canvas.drawLine(x, top, x, bottom, this.paint);
@@ -103,12 +107,12 @@ final class EqCurveView extends View {
         area.close();
         this.fill.setStyle(Paint.Style.FILL);
         this.fill.setShader(new LinearGradient(0.0f, top, 0.0f, bottom,
-                0x330F766E, 0x050F766E, Shader.TileMode.CLAMP));
+                0x33FB7299, 0x05FB7299, Shader.TileMode.CLAMP));
         canvas.drawPath(area, this.fill);
         this.fill.setShader(null);
         this.paint.setStyle(Paint.Style.STROKE);
         this.paint.setStrokeWidth(NativeTheme.dp(getContext(), 4.0f));
-        this.paint.setColor(0x330F766E);
+        this.paint.setColor(0x33FB7299);
         canvas.drawPath(this.path, this.paint);
         this.paint.setStrokeWidth(NativeTheme.dp(getContext(), 2.0f));
         this.paint.setColor(ACCENT);
@@ -125,7 +129,7 @@ final class EqCurveView extends View {
             if (i == this.selected) {
                 this.paint.setStyle(Paint.Style.STROKE);
                 this.paint.setStrokeWidth(NativeTheme.dp(getContext(), 1.5f));
-                this.paint.setColor(0xAAFFFFFF);
+                this.paint.setColor(dark ? 0xAAFFFFFF : 0xAA18181B);
                 canvas.drawCircle(x, y, NativeTheme.dp(getContext(), 9.0f), this.paint);
             }
         }

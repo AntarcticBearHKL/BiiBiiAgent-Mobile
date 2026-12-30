@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.media.audiofx.DynamicsProcessing;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
 import android.os.Build;
 import android.util.Log;
 
@@ -33,6 +35,8 @@ final class AudioFxController {
     private int preset;
     private int sessionId;
     private DynamicsProcessing processing;
+    private Equalizer fallbackEq;
+    private LoudnessEnhancer fallbackLoudness;
     private boolean available = true;
 
     private AudioFxController(Context context) {
@@ -106,20 +110,85 @@ final class AudioFxController {
                     true, BANDS.length, true, 3, false, 0, true);
             DynamicsProcessing.Eq eq = new DynamicsProcessing.Eq(true, true, BANDS.length);
             for (int i = 0; i < BANDS.length; i++) {
-                eq.setBand(i, new DynamicsProcessing.EqBand(true, BANDS[i], this.gains[i]));
+                eq.setBand(i, new DynamicsProcessing.EqBand(this.enabled, BANDS[i], this.gains[i]));
             }
             builder.setPreEqAllChannelsTo(eq);
             builder.setMbcAllChannelsTo(mbc());
             builder.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, true, 0, 1.0f, 60.0f, 10.0f, -1.0f, 0.0f));
             builder.setInputGainAllChannelsTo(inputGain());
+            releaseFallback();
             this.processing = new DynamicsProcessing(0, this.sessionId, builder.build());
-            this.processing.setEnabled(this.enabled);
+            this.processing.setEnabled(this.enabled || this.unify);
             this.available = true;
             Log.i(TAG, "DynamicsProcessing attached session=" + this.sessionId);
         } catch (Throwable th) {
             this.processing = null;
+            Log.w(TAG, "DynamicsProcessing unavailable, using system Equalizer fallback", th);
+            createFallback();
+        }
+    }
+
+    private void createFallback() {
+        releaseFallback();
+        try {
+            this.fallbackEq = new Equalizer(0, this.sessionId);
+            this.fallbackLoudness = new LoudnessEnhancer(this.sessionId);
+            this.available = true;
+            applyFallback();
+            Log.i(TAG, "System Equalizer fallback attached session=" + this.sessionId);
+        } catch (Throwable th) {
+            releaseFallback();
             this.available = false;
-            Log.w(TAG, "DynamicsProcessing unavailable", th);
+            Log.w(TAG, "Audio effect unavailable on session " + this.sessionId, th);
+        }
+    }
+
+    private void applyFallback() {
+        if (this.fallbackEq != null) {
+            try {
+                short bands = this.fallbackEq.getNumberOfBands();
+                short[] range = this.fallbackEq.getBandLevelRange();
+                for (short i = 0; i < bands; i += 1) {
+                    int centerHz = this.fallbackEq.getCenterFreq(i) / 1000;
+                    float gainDb = this.response(new float[]{Math.max(20f, centerHz)})[0];
+                    int mb = Math.round(gainDb * 100f);
+                    if (range != null && range.length >= 2) {
+                        mb = Math.max(range[0], Math.min(range[1], mb));
+                    }
+                    this.fallbackEq.setBandLevel(i, (short) mb);
+                }
+                this.fallbackEq.setEnabled(this.enabled);
+            } catch (Throwable th) {
+                Log.w(TAG, "fallback eq apply failed", th);
+            }
+        }
+        if (this.fallbackLoudness != null) {
+            try {
+                int gainMb = Math.max(0, Math.round(inputGain() * 100f));
+                this.fallbackLoudness.setTargetGain(gainMb);
+                this.fallbackLoudness.setEnabled(this.unify);
+            } catch (Throwable th) {
+                Log.w(TAG, "fallback loudness apply failed", th);
+            }
+        }
+    }
+
+    private void releaseFallback() {
+        if (this.fallbackEq != null) {
+            try {
+                this.fallbackEq.setEnabled(false);
+                this.fallbackEq.release();
+            } catch (Throwable ignored) {
+            }
+            this.fallbackEq = null;
+        }
+        if (this.fallbackLoudness != null) {
+            try {
+                this.fallbackLoudness.setEnabled(false);
+                this.fallbackLoudness.release();
+            } catch (Throwable ignored) {
+            }
+            this.fallbackLoudness = null;
         }
     }
 
@@ -138,20 +207,23 @@ final class AudioFxController {
     }
 
     private float inputGain() {
-        return this.preamp + (this.unify ? 4.0f * Math.max(0.0f, Math.min(1.0f, this.unifyStrength)) : 0.0f);
+        // 输出增益 is part of the 音量统一 block and only applies while it is enabled.
+        if (!this.unify) return 0.0f;
+        return this.preamp + 4.0f * Math.max(0.0f, Math.min(1.0f, this.unifyStrength));
     }
 
     synchronized void apply() {
         if (this.processing == null) {
+            applyFallback();
             return;
         }
         try {
             for (int i = 0; i < BANDS.length; i++) {
-                this.processing.setPreEqBandAllChannelsTo(i, new DynamicsProcessing.EqBand(true, BANDS[i], this.gains[i]));
+                this.processing.setPreEqBandAllChannelsTo(i, new DynamicsProcessing.EqBand(this.enabled, BANDS[i], this.gains[i]));
             }
             this.processing.setMbcAllChannelsTo(mbc());
             this.processing.setInputGainAllChannelsTo(inputGain());
-            this.processing.setEnabled(this.enabled);
+            this.processing.setEnabled(this.enabled || this.unify);
         } catch (Throwable th) {
             Log.w(TAG, "apply failed", th);
         }
@@ -212,6 +284,13 @@ final class AudioFxController {
             editor.putFloat("fx_gain_" + i, 0.0f);
         }
         editor.apply();
+        apply();
+    }
+
+    synchronized void resetVolume() {
+        this.preamp = 0.0f;
+        this.unifyStrength = 0.55f;
+        this.prefs.edit().putFloat("fx_preamp", 0.0f).putFloat("fx_strength", 0.55f).apply();
         apply();
     }
 
@@ -300,5 +379,6 @@ final class AudioFxController {
             }
             this.processing = null;
         }
+        releaseFallback();
     }
 }

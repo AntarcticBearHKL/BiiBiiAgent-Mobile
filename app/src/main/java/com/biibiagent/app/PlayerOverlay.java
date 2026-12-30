@@ -145,6 +145,16 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private LinearLayout orientationToggle;
     private ImageView orientationToggleIcon;
     private TextView orientationToggleLabel;
+    private LinearLayout danmakuSettingsEntry;
+    private ImageView danmakuSettingsEntryIcon;
+    private TextView danmakuSettingsEntryLabel;
+    private LinearLayout danmakuPanel;
+    private View danmakuPanelScrim;
+    private DanmakuWheelView danmakuAreaWheel;
+    private boolean danmakuPanelOpen;
+    private boolean danmakuPanelClosing;
+    private boolean danmakuTouchSwallow;
+    private boolean pendingOpenDanmakuPanel;
     private PlayerVisualGuideView activeGuide;
     private PlayerFullscreenCoachView activeCoach;
     private boolean tutorialPaused;
@@ -430,7 +440,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.currentPageCid = 0L;
         this.pagesToken = 0;
         this.warmTabsTries = 0;
-        this.selectedTab = TAB_COMMENTS;
+        this.selectedTab = PlaybackSettings.defaultVideoTabOverlayIndex(context);
         this.tabLockUntil = 0L;
         this.dockHidden = false;
         this.dockAccumulator = 0;
@@ -920,6 +930,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(panelWidth, panelHeight);
         panelParams.gravity = 49;
         addView(this.bottomPanel, panelParams);
+        buildDanmakuPanel();
         this.quickBar = new LinearLayout(context);
         this.quickBar.setOrientation(0);
         this.quickBar.setGravity(17);
@@ -994,6 +1005,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         orientationParams.leftMargin = NativeTheme.dp(context, 10.0f);
         orientationParams.bottomMargin = NativeTheme.dp(context, 10.0f);
         this.videoStage.addView(this.orientationToggle, orientationParams);
+        this.danmakuSettingsEntry = createDanmakuSettingsEntry();
+        FrameLayout.LayoutParams danmakuEntryParams = new FrameLayout.LayoutParams(-2, NativeTheme.dp(context, 40.0f));
+        danmakuEntryParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
+        danmakuEntryParams.leftMargin = NativeTheme.dp(context, 64.0f);
+        danmakuEntryParams.bottomMargin = NativeTheme.dp(context, 10.0f);
+        this.videoStage.addView(this.danmakuSettingsEntry, danmakuEntryParams);
         updateFullscreenButton();
         this.grid = new GridProgressView(context);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 18.0f));
@@ -1410,6 +1427,29 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     public boolean dispatchTouchEvent(MotionEvent ev) {
         int action = ev.getActionMasked();
         int count = ev.getPointerCount();
+        if (this.danmakuPanelClosing) {
+            return true;
+        }
+        if (this.danmakuPanelOpen) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                boolean onControl = isPointInView(this.danmakuSettingsEntry, ev.getRawX(), ev.getRawY())
+                        || isPointInView(this.orientationToggle, ev.getRawX(), ev.getRawY())
+                        || isPointInView(this.bottomRightActions, ev.getRawX(), ev.getRawY());
+                if (!inDanmakuPanel(ev.getX(), ev.getY()) && !onControl) {
+                    this.danmakuTouchSwallow = true;
+                    closeDanmakuSettingsPanel(false);
+                    return true;
+                }
+                this.danmakuTouchSwallow = false;
+            } else if (this.danmakuTouchSwallow) {
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    this.danmakuTouchSwallow = false;
+                }
+                return true;
+            }
+            // Panel owns every gesture inside it: no AR, brightness, volume, speed or pull-video gestures.
+            return super.dispatchTouchEvent(ev);
+        }
         if (this.arSwallowUntilUp) {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 this.arSwallowUntilUp = false;
@@ -2435,6 +2475,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.pipMode) {
             return;
         }
+        if (this.danmakuPanelOpen) {
+            this.pendingOpenDanmakuPanel = false;
+            closeDanmakuSettingsPanel();
+        }
         if (this.dockBlur != null) {
             this.dockBlur.setCapturePaused(this.portraitFullscreen || getWidth() > getHeight());
         }
@@ -3342,6 +3386,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (!this.portraitFullscreen) {
             return;
         }
+        this.pendingOpenDanmakuPanel = false;
+        if (this.danmakuPanelOpen) closeDanmakuSettingsPanel();
         Log.d(TAG, "exit fs");
         this.portraitFullscreenReturnDrag = false;
         applyHalfScreenBars();
@@ -3587,6 +3633,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.sidePullProgress = 0.0f;
         this.contentSwipePending = false;
         boolean full = target >= 0.5f;
+        if (!full) {
+            this.pendingOpenDanmakuPanel = false;
+            if (this.danmakuPanelOpen) closeDanmakuSettingsPanel();
+        }
         this.portraitFullscreen = full;
         this.portraitStageTarget = full ? 1.0f : 0.0f;
         this.portraitStageFraction = full ? 1.0f : 0.0f;
@@ -3627,6 +3677,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         applyPlayButtonState(this.engine.isPlaying());
         syncTutorialForState();
         maybeOpenPendingArAsk();
+        if (full && this.pendingOpenDanmakuPanel) {
+            this.pendingOpenDanmakuPanel = false;
+            openDanmakuSettingsPanel();
+        }
     }
 
     private void enterLandscape() {
@@ -3650,6 +3704,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (host == null) {
             return;
         }
+        this.pendingOpenDanmakuPanel = false;
+        if (this.danmakuPanelOpen) closeDanmakuSettingsPanel();
         if (host instanceof MainActivity) {
             ((MainActivity) host).armPlayerLandscapeSuppression();
         }
@@ -4215,6 +4271,337 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         SideLyingToast.show(getContext(), this, mode);
     }
 
+    private void buildDanmakuPanel() {
+        Context ctx = getContext();
+        View scrim = new View(ctx);
+        scrim.setVisibility(8);
+        addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        this.danmakuPanelScrim = scrim;
+
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(NativeTheme.dp(ctx, 7.0f), NativeTheme.dp(ctx, 7.0f),
+                NativeTheme.dp(ctx, 7.0f), NativeTheme.dp(ctx, 6.0f));
+        panel.setClickable(true);
+        panel.setFocusable(true);
+        GradientDrawable bg = NativeTheme.rounded(NativeTheme.solidGlassColor(ctx), NativeTheme.dp(ctx, 8.0f));
+        bg.setStroke(Math.max(1, NativeTheme.dp(ctx, 0.5f)),
+                NativeTheme.isDark(ctx) ? 0x26FFFFFF : 0x1A000000);
+        panel.setBackground(bg);
+        panel.setElevation(NativeTheme.dp(ctx, 10.0f));
+        panel.setVisibility(8);
+        panel.addView(createWeightWheel(ctx), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        panel.addView(createValueWheel(ctx, "不透明度", 0, 100, 5,
+                Math.round(DanmakuSettings.opacity(ctx)), new ValueSetter() {
+                    @Override
+                    public void set(int value) {
+                        DanmakuSettings.setOpacity(getContext(), value);
+                    }
+                }, false), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        panel.addView(createValueWheel(ctx, "字号", 50, 150, 5,
+                Math.round(DanmakuSettings.size(ctx)), new ValueSetter() {
+                    @Override
+                    public void set(int value) {
+                        DanmakuSettings.setSize(getContext(), value);
+                    }
+                }, false), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        panel.addView(createValueWheel(ctx, "滚动速度", 50, 200, 10,
+                Math.round(DanmakuSettings.speed(ctx)), new ValueSetter() {
+                    @Override
+                    public void set(int value) {
+                        DanmakuSettings.setSpeed(getContext(), value);
+                    }
+                }, true), new LinearLayout.LayoutParams(0, -1, 1.0f));
+        this.danmakuAreaWheel = createAreaWheel(ctx);
+        panel.addView(this.danmakuAreaWheel, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        for (int i = 0; i < panel.getChildCount(); i += 1) {
+            View child = panel.getChildAt(i);
+            child.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, android.view.MotionEvent event) {
+                    noteDanmakuPanelInteraction();
+                    return false;
+                }
+            });
+        }
+        this.danmakuPanel = panel;
+        addView(panel, new FrameLayout.LayoutParams(
+                Math.round(getResources().getDisplayMetrics().widthPixels * 0.9f),
+                NativeTheme.dp(ctx, 100.0f)));
+    }
+
+    private void noteDanmakuPanelInteraction() {
+        if (!this.danmakuPanelOpen) return;
+        this.main.removeCallbacks(this.hideControlsRunnable);
+        if (this.engine != null && this.engine.isPlaying() && !this.scrubbing) {
+            this.main.postDelayed(this.hideControlsRunnable, 4200L);
+        }
+    }
+
+    private interface ValueSetter {
+        void set(int value);
+    }
+
+    private DanmakuWheelView createAreaWheel(Context ctx) {
+        // One extra "关" sits beyond each end: scrolling below 5% or above 100%
+        // lands on 关 and turns the danmaku layer off; choosing any percent turns it on.
+        int[] areaValues = new int[22];
+        String[] labels = new String[areaValues.length];
+        labels[0] = "关";
+        for (int i = 1; i <= 20; i += 1) {
+            areaValues[i] = i * 5;
+            labels[i] = areaValues[i] + "%";
+        }
+        labels[21] = "关";
+        boolean enabled = DanmakuSettings.enabled(ctx);
+        int currentArea = Math.max(5, Math.min(100, Math.round(DanmakuSettings.area(ctx) / 5.0f) * 5));
+        int selected = enabled ? currentArea / 5 : 0;
+        return new DanmakuWheelView(ctx, "显示区域", labels, selected,
+                new DanmakuWheelView.OnChanged() {
+                    @Override
+                    public void onChanged(int index) {
+                        if (index <= 0 || index >= areaValues.length - 1) {
+                            setDanmakuEnabled(false, false, false);
+                            return;
+                        }
+                        DanmakuSettings.setArea(getContext(), areaValues[index]);
+                        setDanmakuEnabled(true, false, false);
+                    }
+                });
+    }
+
+    private View createWeightWheel(Context ctx) {
+        int current = DanmakuSettings.weight(ctx);
+        int selected = Math.max(0, Math.min(DanmakuSettings.WEIGHT_LABELS.length - 1, current));
+        return new DanmakuWheelView(ctx, "字体粗细", DanmakuSettings.WEIGHT_LABELS, selected,
+                new DanmakuWheelView.OnChanged() {
+                    @Override
+                    public void onChanged(int index) {
+                        DanmakuSettings.setWeight(getContext(), index);
+                    }
+                });
+    }
+
+    private View createValueWheel(Context ctx, String title, final int min, final int max,
+                                  final int step, int current, final ValueSetter setter,
+                                  final boolean speedFormat) {
+        int count = Math.max(1, ((max - min) / step) + 1);
+        String[] values = new String[count];
+        for (int i = 0; i < count; i += 1) {
+            int value = min + i * step;
+            values[i] = speedFormat
+                    ? String.format(java.util.Locale.CHINA, "%.1f×", value / 100.0f)
+                    : value + "%";
+        }
+        int selected = Math.max(0, Math.min(count - 1, Math.round((current - min) / (float) step)));
+        return new DanmakuWheelView(ctx, title, values, selected, new DanmakuWheelView.OnChanged() {
+            @Override
+            public void onChanged(int index) {
+                setter.set(min + index * step);
+            }
+        });
+    }
+
+    private LinearLayout createDanmakuSettingsEntry() {
+        LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(NativeTheme.dp(getContext(), 2.0f), 0,
+                NativeTheme.dp(getContext(), 4.0f), 0);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setBackground(null);
+        box.setContentDescription("弹幕设置");
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Haptics.tap(view);
+                toggleDanmakuSettingsPanel();
+            }
+        });
+        box.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View view) {
+                Haptics.tap(view);
+                toggleDanmakuMaster();
+                return true;
+            }
+        });
+        ImageView icon = new ImageView(getContext());
+        icon.setImageResource(R.drawable.ic_player_danmaku);
+        icon.setColorFilter(0xFFFFFFFF);
+        box.addView(icon, new LinearLayout.LayoutParams(
+                NativeTheme.dp(getContext(), 18.0f), NativeTheme.dp(getContext(), 18.0f)));
+        this.danmakuSettingsEntryIcon = icon;
+        TextView label = new TextView(getContext());
+        label.setText("弹幕");
+        label.setTextSize(2, 11.5f);
+        label.setTypeface(NativeTheme.titleTypeface());
+        label.setTextColor(0xFFFFFFFF);
+        label.setSingleLine(true);
+        label.setIncludeFontPadding(false);
+        label.setShadowLayer(NativeTheme.dp(getContext(), 3.0f), 0.0f,
+                NativeTheme.dp(getContext(), 1.0f), 0xB3000000);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-2, -2);
+        labelLp.leftMargin = NativeTheme.dp(getContext(), 4.0f);
+        box.addView(label, labelLp);
+        this.danmakuSettingsEntryLabel = label;
+        return box;
+    }
+
+    private void toggleDanmakuSettingsPanel() {
+        if (this.danmakuPanelOpen) {
+            closeDanmakuSettingsPanel();
+            return;
+        }
+        if (!this.landscapeStage && !this.portraitFullscreen) {
+            // Half-screen entry: enter fullscreen first; the panel opens once settled.
+            this.pendingOpenDanmakuPanel = true;
+            enterPortraitFullscreen();
+            return;
+        }
+        openDanmakuSettingsPanel();
+    }
+
+    private boolean inDanmakuPanel(float x, float y) {
+        return this.danmakuPanel != null && this.danmakuPanel.getVisibility() == 0
+                && x >= this.danmakuPanel.getLeft() && x <= this.danmakuPanel.getRight()
+                && y >= this.danmakuPanel.getTop() && y <= this.danmakuPanel.getBottom();
+    }
+
+    private static boolean isPointInView(View view, float rawX, float rawY) {
+        if (view == null || view.getVisibility() != 0 || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX <= loc[0] + view.getWidth()
+                && rawY >= loc[1] && rawY <= loc[1] + view.getHeight();
+    }
+
+    private void openDanmakuSettingsPanel() {
+        if (this.danmakuPanel == null || this.closing || this.destroyed) return;
+        if (!this.landscapeStage && !this.portraitFullscreen) return;
+        this.danmakuTouchSwallow = false;
+        this.danmakuPanelOpen = true;
+        this.controlsVisible = true;
+        this.main.removeCallbacks(this.hideControlsRunnable);
+        this.bottomPanel.animate().cancel();
+        this.bottomPanel.setVisibility(8);
+        this.panelBlur.setVisibility(8);
+        this.seekBubble.setVisibility(8);
+        if (this.quickBarVisible) hideQuickBar();
+        FrameLayout.LayoutParams src = (FrameLayout.LayoutParams) this.bottomPanel.getLayoutParams();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(src.width, src.height, src.gravity);
+        lp.leftMargin = src.leftMargin;
+        lp.rightMargin = src.rightMargin;
+        lp.topMargin = src.topMargin;
+        lp.bottomMargin = src.bottomMargin;
+        this.danmakuPanel.setLayoutParams(lp);
+        this.danmakuPanel.animate().cancel();
+        this.danmakuPanelClosing = false;
+        this.danmakuPanel.setVisibility(0);
+        this.danmakuPanel.bringToFront();
+        this.danmakuPanel.setAlpha(0.0f);
+        this.danmakuPanel.setTranslationY(NativeTheme.dp(getContext(), 24.0f));
+        this.danmakuPanel.animate().alpha(1.0f).translationY(0.0f)
+                .setDuration(220L).setInterpolator(DrawerMotion.easeOut()).start();
+        updateFullscreenButton();
+        updateOrientationToggle();
+        this.main.removeCallbacks(this.hideControlsRunnable);
+        if (this.engine != null && this.engine.isPlaying() && !this.scrubbing) {
+            this.main.postDelayed(this.hideControlsRunnable, 4200L);
+        }
+    }
+
+    private void closeDanmakuSettingsPanel() {
+        closeDanmakuSettingsPanel(true);
+    }
+
+    private void closeDanmakuSettingsPanel(boolean showProgressBar) {
+        if (!this.danmakuPanelOpen) return;
+        this.danmakuPanelOpen = false;
+        this.danmakuTouchSwallow = false;
+        this.main.removeCallbacks(this.hideControlsRunnable);
+        if (this.danmakuPanel != null) {
+            this.danmakuPanel.animate().cancel();
+            this.danmakuPanelClosing = true;
+            this.danmakuPanel.setVisibility(0);
+            this.danmakuPanel.animate().alpha(0.0f)
+                    .translationY(NativeTheme.dp(getContext(), 18.0f))
+                    .setDuration(180L).setInterpolator(DrawerMotion.easeOut())
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (danmakuPanel != null && !danmakuPanelOpen) {
+                                danmakuPanel.setVisibility(8);
+                                danmakuPanel.setAlpha(1.0f);
+                                danmakuPanel.setTranslationY(0.0f);
+                            }
+                            danmakuPanelClosing = false;
+                        }
+                    }).start();
+        }
+        if (!showProgressBar) {
+            this.controlsVisible = false;
+            this.bottomPanel.animate().cancel();
+            this.bottomPanel.setVisibility(8);
+            this.bottomPanel.setAlpha(0.0f);
+            this.bottomPanel.setTranslationY(NativeTheme.dp(getContext(), 28.0f));
+            this.panelBlur.setVisibility(8);
+            updateFullscreenButton();
+            updateOrientationToggle();
+            return;
+        }
+        if (this.closing || this.destroyed) {
+            updateOrientationToggle();
+            return;
+        }
+        this.controlsVisible = true;
+        this.bottomPanel.animate().cancel();
+        this.bottomPanel.setVisibility(0);
+        this.bottomPanel.setAlpha(0.0f);
+        this.bottomPanel.setTranslationY(NativeTheme.dp(getContext(), 18.0f));
+        this.bottomPanel.animate().alpha(1.0f).translationY(0.0f)
+                .setDuration(180L).setInterpolator(DrawerMotion.easeOut()).start();
+        this.panelBlur.setVisibility(0);
+        updateFullscreenButton();
+        updateOrientationToggle();
+        if (this.engine != null && this.engine.isPlaying() && !this.scrubbing) {
+            this.main.postDelayed(this.hideControlsRunnable, 4200L);
+        }
+    }
+
+    private void toggleDanmakuMaster() {
+        setDanmakuEnabled(!this.danmakuOn);
+    }
+
+    private void setDanmakuEnabled(boolean next) {
+        setDanmakuEnabled(next, true, true);
+    }
+
+    private void setDanmakuEnabled(boolean next, boolean syncAreaWheel, boolean showToast) {
+        this.danmakuOn = next;
+        DanmakuSettings.setEnabled(getContext(), next);
+        this.danmaku.setDanmakuEnabled(next);
+        if (syncAreaWheel && this.danmakuAreaWheel != null) {
+            if (!next) {
+                this.danmakuAreaWheel.setSelectedIndex(0);
+            } else {
+                int area = Math.max(5, Math.min(100,
+                        Math.round(DanmakuSettings.area(getContext()) / 5.0f) * 5));
+                this.danmakuAreaWheel.setSelectedIndex(area / 5);
+            }
+        }
+        if (this.detailView != null) {
+            this.detailView.setPlaybackState(this.qualityQn, next, this.loopOn);
+        }
+        if (showToast) {
+            Toast.makeText(getContext(), next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private LinearLayout createOrientationToggle() {
         LinearLayout box = new LinearLayout(getContext());
         box.setOrientation(LinearLayout.HORIZONTAL);
@@ -4281,8 +4668,19 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.orientationToggle.setContentDescription("播放方向：" + PlaybackOrientation.label(getContext(), mode) + "，点击切换");
         updateQuickOrientation(mode);
         boolean show = !this.pipMode && !this.closing && !this.destroyed
-            && ((this.landscapeStage || this.portraitFullscreen) ? this.controlsVisible : !this.controlsVisible);
+                && (this.portraitFullscreen || (this.landscapeStage ? this.controlsVisible : !this.controlsVisible));
         this.orientationToggle.setVisibility(show ? 0 : 8);
+        boolean showEntry = show;
+        if (this.danmakuSettingsEntry != null) {
+            this.danmakuSettingsEntry.setVisibility(showEntry ? 0 : 8);
+        }
+        int entryTint = this.danmakuPanelOpen ? 0xFFFB7299 : 0xFFFFFFFF;
+        if (this.danmakuSettingsEntryIcon != null) {
+            this.danmakuSettingsEntryIcon.setColorFilter(entryTint);
+        }
+        if (this.danmakuSettingsEntryLabel != null) {
+            this.danmakuSettingsEntryLabel.setTextColor(entryTint);
+        }
     }
 
     private static int rotatePromptGlyphRotation(int orientationDegrees) {
@@ -4737,6 +5135,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private void minimizeLandscape() {
+        this.pendingOpenDanmakuPanel = false;
+        if (this.danmakuPanelOpen) closeDanmakuSettingsPanel();
         returnToHalfScreen();
         setBottomActionsVisible(false);
     }
@@ -4822,7 +5222,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             return;
         }
         boolean show = !this.closing && !this.destroyed && !this.quickBarVisible
-            && ((this.landscapeStage || this.portraitFullscreen) ? this.controlsVisible : !this.controlsVisible);
+                && (this.portraitFullscreen || (this.landscapeStage ? this.controlsVisible : !this.controlsVisible));
         int icon;
         String description;
         if (this.landscapeStage) {
@@ -4917,13 +5317,27 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         this.controlsVisible = false;
         updateFullscreenButton();
-        this.bottomPanel.animate().alpha(0.0f).translationY(NativeTheme.dp(getContext(), 28.0f)).setDuration(220L).withEndAction(new Runnable() {
-        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.biibiagent.app.PlayerOverlay$$ExternalSyntheticLambda3
-            @Override // java.lang.Runnable
-            public final void run() {
-                this.f$0.lambda$hideControls$31();
-            }
-        }).start();
+        this.bottomPanel.animate().cancel();
+        if (!this.danmakuPanelOpen) {
+            this.bottomPanel.animate().alpha(0.0f).translationY(NativeTheme.dp(getContext(), 28.0f)).setDuration(220L).withEndAction(new Runnable() {
+            final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.biibiagent.app.PlayerOverlay$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    this.f$0.lambda$hideControls$31();
+                }
+            }).start();
+        } else if (this.danmakuPanel != null) {
+            this.danmakuPanel.animate().cancel();
+            this.danmakuPanel.animate().alpha(0.0f)
+                    .translationY(NativeTheme.dp(getContext(), 28.0f)).setDuration(220L)
+                    .withEndAction(new Runnable() {
+                final PlayerOverlay f$0 = PlayerOverlay.this;
+                @Override
+                public final void run() {
+                    this.f$0.lambda$hideControls$31();
+                }
+            }).start();
+        }
         this.main.removeCallbacks(this.hideControlsRunnable);
     }
 
@@ -4931,6 +5345,14 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     public /* synthetic */ void lambda$hideControls$31() {
         if (!this.controlsVisible) {
             this.bottomPanel.setVisibility(8);
+            if (this.danmakuPanel != null) {
+                this.danmakuPanel.animate().cancel();
+                this.danmakuPanel.setVisibility(8);
+                this.danmakuPanel.setAlpha(1.0f);
+                this.danmakuPanel.setTranslationY(0.0f);
+            }
+            this.danmakuPanelOpen = false;
+            updateOrientationToggle();
         }
     }
 
@@ -6060,6 +6482,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     @Override // android.view.ViewGroup
     public boolean onInterceptTouchEvent(MotionEvent event) {
         if (this.closing || this.destroyed || this.activeGuide != null || this.activeCoach != null) {
+            return false;
+        }
+        if (this.danmakuPanelOpen) {
             return false;
         }
         if (this.chatDrawer != null) {

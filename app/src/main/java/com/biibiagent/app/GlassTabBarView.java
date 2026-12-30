@@ -102,7 +102,9 @@ final class GlassTabBarView extends ChatDrawerOverlay {
     }
 
     private String[] compactIds() {
-        return new String[]{"recommend", "dynamic", "favorites", "messages"};
+        // Home row keeps four quick entries: 视频号 / 动态 / 搜索 / 消息.
+        // 收藏夹 now lives on the second (pull-up drawer) page.
+        return new String[]{"recommend", "dynamic", "search", "messages"};
     }
 
     private void rebuild() {

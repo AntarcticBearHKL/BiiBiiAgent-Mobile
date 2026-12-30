@@ -484,7 +484,7 @@ final class FishView extends FrameLayout {
         this.drawerSheet = new FrameLayout(context);
         GradientDrawable sheetBg = roundedTop(NativeTheme.drawerSheet(context), dp(18));
         drawerSheet.setBackground(sheetBg);
-        drawerSheet.setElevation(0f);
+        drawerSheet.setElevation(dp(10));
         drawerSheet.setClipChildren(true);
         drawerSheet.setClipToPadding(true);
         drawerSheet.setClipToOutline(true);

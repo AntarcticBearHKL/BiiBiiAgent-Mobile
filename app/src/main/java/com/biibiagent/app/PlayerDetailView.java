@@ -123,7 +123,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     PlayerDetailView(Context context, BiliApi api, BiliExtras extras, VideoItem item) {
         super(context);
         View.OnClickListener[] clicks;
-        FrostedBackdropView headerBlur;
+        View headerBlur;
         View headerLine;
         this.pool = Executors.newSingleThreadExecutor();
         this.main = new Handler(Looper.getMainLooper());
@@ -181,12 +181,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         contentHost.setBackgroundColor(NativeTheme.surface(context));
         contentHost.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
-        FrostedBackdropView headerBlur2 = new FrostedBackdropView(context);
-        headerBlur2.setSource(contentHost);
-        headerBlur2.setFrameIntervalMs(45L);
-        headerBlur2.setBlurRadiusDp(NativeTheme.MAX_GLASS_BLUR_DP);
-        headerBlur2.setGpuBlurEnabled(false);
-        headerBlur2.setTint(NativeTheme.videoGlassTint(context, NativeTheme.isDark(context)));
+        View headerBlur2 = new View(context);
+        headerBlur2.setBackgroundColor(NativeTheme.surface(context));
         FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
         headerBlurParams.gravity = 48;
         addView(headerBlur2, headerBlurParams);

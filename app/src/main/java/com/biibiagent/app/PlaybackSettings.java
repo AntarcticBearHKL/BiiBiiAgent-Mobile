@@ -14,6 +14,14 @@ final class PlaybackSettings {
     static final String KEY_MODE_SWIPE = "playback_mode_swipe";
     static final String KEY_SEARCH_SWIPE = "feed_search_swipe";
     static final String KEY_SKIP_AD = "playback_skip_ad";
+    static final String KEY_DEFAULT_VIDEO_TAB = "playback_default_video_tab";
+    static final String DEFAULT_VIDEO_TAB_DETAIL = "detail";
+    static final String DEFAULT_VIDEO_TAB_COMMENTS = "comments";
+    static final String DEFAULT_VIDEO_TAB_RELATED = "related";
+    static final String[] DEFAULT_VIDEO_TAB_LABELS = {"详情", "评论", "相关"};
+    private static final String[] DEFAULT_VIDEO_TAB_VALUES = {
+        DEFAULT_VIDEO_TAB_DETAIL, DEFAULT_VIDEO_TAB_COMMENTS, DEFAULT_VIDEO_TAB_RELATED
+    };
 
     private PlaybackSettings() {
     }
@@ -51,11 +59,12 @@ final class PlaybackSettings {
     }
 
     static boolean searchSwipe(Context context) {
-        return NativeTheme.prefs(context).getBoolean(KEY_SEARCH_SWIPE, true);
+        // The edge-search gesture is always available; the old preference is no longer exposed.
+        return true;
     }
 
     static void setSearchSwipe(Context context, boolean value) {
-        NativeTheme.prefs(context).edit().putBoolean(KEY_SEARCH_SWIPE, value).apply();
+        // Kept for source compatibility with the onboarding guide; the gesture cannot be disabled.
     }
 
     static int adSkipMode(Context context) {
@@ -72,6 +81,36 @@ final class PlaybackSettings {
                 .putInt(KEY_AD_SKIP_MODE, value)
                 .putBoolean(KEY_SKIP_AD, value == AD_SKIP_AUTO)
                 .apply();
+    }
+
+    static String defaultVideoTab(Context context) {
+        String value = NativeTheme.prefs(context).getString(KEY_DEFAULT_VIDEO_TAB, DEFAULT_VIDEO_TAB_COMMENTS);
+        if (DEFAULT_VIDEO_TAB_DETAIL.equals(value) || DEFAULT_VIDEO_TAB_RELATED.equals(value)) return value;
+        return DEFAULT_VIDEO_TAB_COMMENTS;
+    }
+
+    static int defaultVideoTabSettingIndex(Context context) {
+        String value = defaultVideoTab(context);
+        if (DEFAULT_VIDEO_TAB_DETAIL.equals(value)) return 0;
+        if (DEFAULT_VIDEO_TAB_RELATED.equals(value)) return 2;
+        return 1;
+    }
+
+    static String defaultVideoTabLabel(Context context) {
+        return DEFAULT_VIDEO_TAB_LABELS[defaultVideoTabSettingIndex(context)];
+    }
+
+    /** 0 = 详情, 1 = 评论, 2 = 相关. Returns the PlayerOverlay tab constant. */
+    static int defaultVideoTabOverlayIndex(Context context) {
+        String value = defaultVideoTab(context);
+        if (DEFAULT_VIDEO_TAB_DETAIL.equals(value)) return 0;
+        if (DEFAULT_VIDEO_TAB_RELATED.equals(value)) return 3;
+        return 1;
+    }
+
+    static void setDefaultVideoTabBySettingIndex(Context context, int index) {
+        int safe = Math.max(0, Math.min(DEFAULT_VIDEO_TAB_VALUES.length - 1, index));
+        NativeTheme.prefs(context).edit().putString(KEY_DEFAULT_VIDEO_TAB, DEFAULT_VIDEO_TAB_VALUES[safe]).apply();
     }
 
     static boolean skipAd(Context context) {

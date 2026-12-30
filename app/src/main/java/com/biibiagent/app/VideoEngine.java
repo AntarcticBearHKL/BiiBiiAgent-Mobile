@@ -174,6 +174,16 @@ final class VideoEngine {
             }
 
             @Override // androidx.media3.common.Player.Listener
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                if (!preview && audioSessionId > 0) {
+                    try {
+                        AudioFxController.get(VideoEngine.this.context).bind(audioSessionId);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            @Override // androidx.media3.common.Player.Listener
             public void onVideoSizeChanged(VideoSize videoSize) {
                 VideoEngine.this.updateVideoAspect(videoSize);
             }

@@ -56,7 +56,7 @@ final class HomeModeGuideView extends FrameLayout {
         this.statusInset = systemDimension("status_bar_height", 24);
         this.navigationInset = systemDimension("navigation_bar_height", 0);
         this.selectedMode = HomeFeedLayout.isDouyin(context) ? MODE_DOUYIN : MODE_BILIBILI;
-        this.fullscreenEnabled = HomeFeedLayout.douyinFullscreen(context);
+        this.fullscreenEnabled = true;
         this.modePosition = this.selectedMode;
         setBackgroundColor(NativeTheme.background(context));
         setClickable(true);
@@ -187,9 +187,8 @@ final class HomeModeGuideView extends FrameLayout {
         fullscreenRow.setBackground(NativeTheme.rounded(NativeTheme.isDark(getContext()) ? 0x14FFFFFF : 0x0B000000, dp(16)));
         fullscreenRow.setClickable(true);
         fullscreenRow.setFocusable(true);
-        LinearLayout.LayoutParams frp = new LinearLayout.LayoutParams(-1, -2);
-        frp.topMargin = dp(12);
-        sheet.addView(fullscreenRow, frp);
+        // 抖音模式 is always fullscreen now; no separate switch is shown in the guide.
+        fullscreenRow.setVisibility(GONE);
 
         LinearLayout fullscreenTexts = new LinearLayout(getContext());
         fullscreenTexts.setOrientation(LinearLayout.VERTICAL);
@@ -231,7 +230,7 @@ final class HomeModeGuideView extends FrameLayout {
             public void onClick(View v) {
                 Haptics.tap(v);
                 if (destroyed || listener == null) return;
-                listener.onContinue(selectedMode == MODE_DOUYIN, fullscreenEnabled);
+                listener.onContinue(selectedMode == MODE_DOUYIN, true);
             }
         });
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(50));
@@ -252,7 +251,7 @@ final class HomeModeGuideView extends FrameLayout {
         selectedMode = mode == MODE_DOUYIN ? MODE_DOUYIN : MODE_BILIBILI;
         styleTab(bilibiliTab, selectedMode == MODE_BILIBILI);
         styleTab(douyinTab, selectedMode == MODE_DOUYIN);
-        fullscreenRow.setVisibility(selectedMode == MODE_DOUYIN ? VISIBLE : GONE);
+        fullscreenRow.setVisibility(GONE);
         if (startButton != null) {
             startButton.setText(selectedMode == MODE_DOUYIN ? "使用抖音模式" : "使用 Bilibili 模式");
         }

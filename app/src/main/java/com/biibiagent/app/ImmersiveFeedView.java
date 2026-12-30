@@ -1966,11 +1966,10 @@ final class ImmersiveFeedView extends FrameLayout {
             this.railOwner.setGravity(17);
             this.railOwner.setSingleLine(true);
             this.railOwner.setEllipsize(TextUtils.TruncateAt.END);
-            this.railOwner.setShadowLayer(NativeTheme.dp(context, 4.0f), 0.0f, 1.0f, -1291845632);
             this.railOwner.setVisibility(8);
             this.rail.addView(this.railOwner, new LinearLayout.LayoutParams(NativeTheme.dp(context, RAIL_WIDTH_DP), -2));
             this.likeIcon = actionIcon(R.drawable.ic_thumb_up, RAIL_ICON);
-            this.coinIcon = new CoinStateView(context);
+            this.coinIcon = new CoinStateView(context, false);
             this.coinIcon.setIconSizeDp(22.0f);
             this.coinIcon.setNeutralColor(RAIL_ICON);
             this.favoriteIcon = actionIcon(R.drawable.ic_star, RAIL_ICON);
@@ -2087,7 +2086,7 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         private ImageView actionIcon(int resource, int tint) {
-            ImageView icon = new OutlinedIconView(getContext());
+            ImageView icon = new ImageView(getContext());
             icon.setImageResource(resource);
             icon.setColorFilter(tint);
             icon.setLayoutParams(new LinearLayout.LayoutParams(NativeTheme.dp(getContext(), 30.0f), NativeTheme.dp(getContext(), 30.0f)));
@@ -2104,7 +2103,6 @@ final class ImmersiveFeedView extends FrameLayout {
             value.setEllipsize(TextUtils.TruncateAt.END);
             value.setMaxWidth(NativeTheme.dp(getContext(), 60.0f));
             value.setIncludeFontPadding(false);
-            value.setShadowLayer(NativeTheme.dp(getContext(), 5.0f), 0.0f, 0.0f, -872415232);
             return value;
         }
 

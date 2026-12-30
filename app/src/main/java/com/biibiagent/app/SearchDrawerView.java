@@ -10,6 +10,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -38,7 +39,9 @@ final class SearchDrawerView extends FrameLayout {
     private final LinearLayout row;
     private final View pill;
     private final GradientDrawable pillDrawable;
-    private final List<TextView> buttons = new ArrayList<>();
+    private final List<LinearLayout> buttons = new ArrayList<>();
+    private final List<ImageView> tabIcons = new ArrayList<>();
+    private final List<TextView> tabLabels = new ArrayList<>();
     private final int navInset;
     private String[] labels = new String[0];
     private String currentKey = "";
@@ -67,6 +70,7 @@ final class SearchDrawerView extends FrameLayout {
         sheetBg.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         sheetBg.setStroke(Math.max(1, dp(0.5f)), NativeTheme.hairline(context));
         this.sheet.setBackground(sheetBg);
+        this.sheet.setElevation(dp(10.0f));
         this.sheet.setClipToOutline(true);
         this.sheet.setClipChildren(true);
         this.sheet.setClipToPadding(true);
@@ -90,7 +94,7 @@ final class SearchDrawerView extends FrameLayout {
         this.sheet.addView(grip, gripLp);
 
         this.rowHost = new FrameLayout(context);
-        FrameLayout.LayoutParams hostLp = new FrameLayout.LayoutParams(-1, dp(58.0f), Gravity.BOTTOM);
+        FrameLayout.LayoutParams hostLp = new FrameLayout.LayoutParams(-1, dp(76.0f), Gravity.BOTTOM);
         hostLp.bottomMargin = this.navInset;
         this.sheet.addView(this.rowHost, hostLp);
 
@@ -104,10 +108,10 @@ final class SearchDrawerView extends FrameLayout {
         this.row = new LinearLayout(context);
         this.row.setOrientation(LinearLayout.HORIZONTAL);
         this.row.setGravity(Gravity.CENTER_VERTICAL);
-        this.row.setPadding(dp(6.0f), dp(5.0f), dp(6.0f), dp(5.0f));
+        this.row.setPadding(dp(6.0f), dp(4.0f), dp(6.0f), dp(10.0f));
         this.rowHost.addView(this.row, new FrameLayout.LayoutParams(-1, -1));
 
-        int height = dp(28.0f) + dp(58.0f) + this.navInset;
+        int height = dp(28.0f) + dp(76.0f) + this.navInset;
         addView(this.sheet, new FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM));
         int bottomPad = dp(118.0f) + this.navInset;
         // Inset is consumed by the sheet; keep the reserved scroll padding in dp.
@@ -115,7 +119,15 @@ final class SearchDrawerView extends FrameLayout {
     }
 
     int peekHeight() {
-        return dp(28.0f) + dp(58.0f) + this.navInset;
+        return dp(28.0f) + dp(76.0f) + this.navInset;
+    }
+
+    private int iconForLabel(String label) {
+        if ("热搜".equals(label)) return R.drawable.ic_nav_dynamic;
+        if ("视频".equals(label)) return R.drawable.ic_player_fullscreen;
+        if ("用户".equals(label)) return R.drawable.ic_nav_my;
+        if ("全部".equals(label)) return R.drawable.ic_nav_home;
+        return R.drawable.ic_nav_search;
     }
 
     void setBackdropSource(View view) {
@@ -197,16 +209,15 @@ final class SearchDrawerView extends FrameLayout {
         this.selected = selectedIndex;
         this.row.removeAllViews();
         this.buttons.clear();
+        this.tabIcons.clear();
+        this.tabLabels.clear();
         boolean dark = NativeTheme.isDark(context);
         for (int i = 0; i < values.length; i += 1) {
             final int index = i;
-            TextView button = new TextView(context);
-            button.setText(values[i]);
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, values[i].length() > 2 ? 13.0f : 13.5f);
+            LinearLayout button = new LinearLayout(context);
+            button.setOrientation(LinearLayout.VERTICAL);
             button.setGravity(Gravity.CENTER);
-            button.setSingleLine(true);
-            button.setEllipsize(TextUtils.TruncateAt.END);
-            button.setIncludeFontPadding(false);
+            button.setPadding(dp(4.0f), dp(5.0f), dp(4.0f), dp(5.0f));
             button.setBackground(null);
             button.setClickable(true);
             button.setFocusable(true);
@@ -218,11 +229,30 @@ final class SearchDrawerView extends FrameLayout {
                     if (listener != null) listener.onSelect(index);
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46.0f), 1.0f);
+
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(iconForLabel(values[i]));
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            button.addView(icon, new LinearLayout.LayoutParams(dp(22.0f), dp(22.0f)));
+
+            TextView label = new TextView(context);
+            label.setText(values[i]);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-2, -2);
+            labelLp.topMargin = dp(4.0f);
+            button.addView(label, labelLp);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(62.0f), 1.0f);
             lp.leftMargin = dp(3.0f);
             lp.rightMargin = dp(3.0f);
             this.row.addView(button, lp);
             this.buttons.add(button);
+            this.tabIcons.add(icon);
+            this.tabLabels.add(label);
         }
         updateButtonStyles();
         this.row.post(new Runnable() {
@@ -244,20 +274,28 @@ final class SearchDrawerView extends FrameLayout {
     private void updateButtonStyles() {
         boolean dark = NativeTheme.isDark(context);
         for (int i = 0; i < this.buttons.size(); i += 1) {
-            TextView button = this.buttons.get(i);
+            LinearLayout button = this.buttons.get(i);
             boolean on = i == this.selected;
             button.setSelected(on);
-            button.setTypeface(on ? NativeTheme.titleTypeface() : NativeTheme.bodyTypeface());
-            button.setTextColor(on
-                ? NativeTheme.tabSelected(context)
-                : NativeTheme.tabUnselected(context, dark));
-            button.setAlpha(on ? 1.0f : 0.82f);
+            int color = on ? NativeTheme.tabSelected(context) : NativeTheme.tabUnselected(context, dark);
+            if (i < this.tabIcons.size()) {
+                ImageView icon = this.tabIcons.get(i);
+                icon.setColorFilter(color);
+                icon.setScaleX(on ? 1.1f : 1f);
+                icon.setScaleY(on ? 1.1f : 1f);
+            }
+            if (i < this.tabLabels.size()) {
+                TextView label = this.tabLabels.get(i);
+                label.setTypeface(on ? NativeTheme.titleTypeface() : NativeTheme.bodyTypeface());
+                label.setTextColor(color);
+                label.setAlpha(on ? 1.0f : 0.82f);
+            }
         }
     }
 
     private void positionPill(boolean animate) {
         if (this.selected < 0 || this.selected >= this.buttons.size() || this.rowHost == null) return;
-        final TextView button = this.buttons.get(this.selected);
+        final LinearLayout button = this.buttons.get(this.selected);
         if (button.getWidth() <= 0 || button.getHeight() <= 0) {
             this.rowHost.post(new Runnable() {
                 @Override

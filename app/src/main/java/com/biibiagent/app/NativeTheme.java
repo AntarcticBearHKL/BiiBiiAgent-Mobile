@@ -298,7 +298,8 @@ final class NativeTheme {
     }
 
     static int drawerSheet(Context context, boolean dark) {
-        return dark ? 0xFF141416 : 0xFFF7F7FA;
+        // Drawer surface must match the app background exactly: pure white / pure black.
+        return dark ? 0xFF000000 : 0xFFFFFFFF;
     }
 
     /** Tint layered over the live blurred content sampled behind frosted drawers. */

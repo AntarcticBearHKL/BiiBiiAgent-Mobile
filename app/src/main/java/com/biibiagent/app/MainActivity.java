@@ -232,6 +232,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             try {
                 String telemetryUser = this.cookies.get("DedeUserID");
                 Telemetry.reportDeviceAsync(this, telemetryUser == null ? "" : telemetryUser);
+                Telemetry.startHeartbeat(this, telemetryUser == null ? "" : telemetryUser);
             } catch (Throwable ignored) {
             }
         }
@@ -310,7 +311,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         this.content.setBackgroundColor(NativeTheme.background(this));
         this.root.addView(this.content, new FrameLayout.LayoutParams(-1, -1));
         this.tabBar = new GlassTabBarView(this);
-        this.tabBar.setForcedDark(HomeFeedLayout.isImmersive(this));
+        this.tabBar.setForcedDark(HomeFeedLayout.isDouyin(this));
         this.homeDrawerHost = new ChatDrawerOverlay.Host() {
             @Override
             public void onDrawerModeChanged(int mode) {
@@ -543,21 +544,18 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private boolean shouldForceDarkDrawer() {
+        // 抖音模式 always uses the dark home drawer, even when the app theme is light
+        // or the mode's fullscreen switch is off.
+        boolean home = this.overlay == null && this.myView == null && !hasModuleOverlay()
+            && this.loginGateView == null && !this.playerOpening && !this.searchVisible;
+        if (!home) return false;
         if (this.feed == null && this.currentView == null) {
-            return HomeFeedLayout.isImmersive(this)
-                && this.overlay == null && this.myView == null && !hasModuleOverlay()
-                && this.loginGateView == null && !this.playerOpening;
+            return HomeFeedLayout.isDouyin(this);
         }
-        return this.overlay == null
-            && this.searchVisible == false
-            && this.myView == null
-            && !hasModuleOverlay()
-            && this.loginGateView == null
-            && !this.playerOpening
-            && "recommend".equals(this.currentEntryId)
+        return "recommend".equals(this.currentEntryId)
             && this.currentView == this.feed
             && this.feed != null
-            && this.feed.isImmersiveMode();
+            && HomeFeedLayout.isDouyin(this);
     }
 
     private void updateTabBarStyle() {
@@ -588,8 +586,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     }
 
     private boolean hasFullscreenPage() {
-        return this.settingsView != null
-            || (this.moduleView != null && this.moduleView.isFullscreenPage());
+        // Settings is hosted below the persistent bottom drawer like Messages.
+        return this.moduleView != null && this.moduleView.isFullscreenPage();
     }
 
     private boolean isDrawerExpanded() {
@@ -1682,18 +1680,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         return this.profileHiddenForPlayer == null || !this.profileHiddenForPlayer.isShowing();
     }
 
-    /** Douyin full-screen feed supports both portrait and landscape rotation. */
+    /** 抖音模式 is fullscreen portrait only; the home feed never rotates to landscape. */
     private boolean isDouyinFeedRotatable() {
-        if (this.pendingPortraitAction != null) return false;
-        if (this.overlay != null || this.feed == null || this.currentView != this.feed) return false;
-        if (!this.feed.isImmersiveMode() || this.feed.isSearchOpen()) return false;
-        if (this.myView != null || this.settingsView != null || this.messagesView != null
-            || this.moduleView != null || this.profileView != null
-            || this.tutorialView != null || this.homeGuide != null
-            || this.clipboardShareOverlay != null) {
-            return false;
-        }
-        return this.tabBar == null || !this.tabBar.isExpanded();
+        return false;
     }
 
     /** True while the activity window itself is laid out landscape. */
@@ -2891,6 +2880,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             return;
         }
         closeMyView();
+        this.currentEntryId = "settings";
+        if (this.tabBar != null) this.tabBar.selectId("settings", false);
         if (this.settingsView != null) {
             if (this.root != null) {
                 this.root.bringChildToFront(this.settingsView);
@@ -2898,7 +2889,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 this.settingsView.setAlpha(1f);
                 this.settingsView.setTranslationY(0f);
             }
-            if (this.tabBar != null) this.tabBar.setHidden(true, false);
+            this.settingsView.onOpenedAgain();
+            showPersistentDrawer();
             return;
         }
         if (this.messagesView != null) closeMessagesView();
@@ -2906,7 +2898,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.profileView != null) closeProfileView();
         SettingsHomeView view = new SettingsHomeView(this, this);
         this.settingsView = view;
-        addFullscreenPage(view);
+        addOverlayBelowDrawer(view);
         animatePageIn(view);
         refreshPageOrientation();
         refreshSystemEdgeGestures();
@@ -2987,6 +2979,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private void performLogout() {
         if (isFinishing() || isDestroyed()) {
             return;
+        }
+        try {
+            Telemetry.stopHeartbeat();
+        } catch (Throwable ignored) {
         }
         this.authGeneration++;
         teardownAuthenticatedUi();
@@ -3427,6 +3423,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         try {
             String telemetryUser = this.cookies == null ? "" : this.cookies.get("DedeUserID");
             Telemetry.reportDeviceAsync(this, telemetryUser == null ? "" : telemetryUser);
+            Telemetry.startHeartbeat(this, telemetryUser == null ? "" : telemetryUser);
         } catch (Throwable ignored) {
         }
         if (this.following != null) {
@@ -3641,6 +3638,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     @Override // android.app.Activity
     protected void onStop() {
         super.onStop();
+        try {
+            Telemetry.stopHeartbeat();
+        } catch (Throwable ignored) {
+        }
         if (this.overlay != null && !isInPictureInPictureMode() && isFinishing()) {
             this.overlay.close();
         }
@@ -3705,6 +3706,15 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
+        try {
+            if (this.cookies != null && this.cookies.loggedIn()) {
+                String telemetryUser = this.cookies.get("DedeUserID");
+                if (telemetryUser != null && !telemetryUser.trim().isEmpty()) {
+                    Telemetry.startHeartbeat(this, telemetryUser);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         requestHighRefreshRate();
         updateTabBarStyle();
         if (this.settingsView != null) {
@@ -4254,6 +4264,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (returnToPreviousTab()) {
             return;
         }
+        if (this.tabBar != null && this.tabBar.handleBackForKeyboard()) {
+            return;
+        }
         if (this.tabBar != null && this.tabBar.isExpanded()) {
             this.tabBar.collapse();
         } else {
@@ -4282,6 +4295,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        try {
+            Telemetry.stopHeartbeat();
+        } catch (Throwable ignored) {
+        }
         if (this.root != null) {
             this.root.removeCallbacks(this.retentionCleanupRunnable);
         }

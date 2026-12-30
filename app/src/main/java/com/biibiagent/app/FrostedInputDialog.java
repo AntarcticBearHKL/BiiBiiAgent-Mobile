@@ -2,14 +2,24 @@ package com.biibiagent.app;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -23,6 +33,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * App-styled frosted-glass input dialog shared by the send-comment, send-danmaku
@@ -34,11 +47,35 @@ final class FrostedInputDialog {
         void submit(String text);
     }
 
+    private static final Pattern URL_PATTERN = Pattern.compile(
+        "(?i)(?:https?://|www\\.)[^\\s<>\"'，。！？；：、（）()\\[\\]【】《》「」『』]+"
+            + "|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:com|cn|net|org|tv|cc|me|io|top|xyz|info|link|vip|site|club|app|dev|co)(?::\\d+)?(?:/[^\\s<>\"'，。！？；：、（）()\\[\\]【】《》「」『』]*)?"
+    );
+
     private FrostedInputDialog() {
     }
 
     static void show(Context context, String title, String hint, String initialText,
                      String positiveLabel, boolean multiLine, int maxLength, final OnSubmit onSubmit) {
+        showInternal(context, title, hint, initialText, positiveLabel, multiLine, maxLength,
+            null, null, onSubmit);
+    }
+
+    /**
+     * Reply variant: shows the original comment above the input, with clickable
+     * links and a copy-all button under it. Buttons and submit flow stay the same.
+     */
+    static void showReply(Context context, String title, String hint, String initialText,
+                          String positiveLabel, boolean multiLine, int maxLength,
+                          String originalRaw, Map<String, String> emotes, final OnSubmit onSubmit) {
+        showInternal(context, title, hint, initialText, positiveLabel, multiLine, maxLength,
+            originalRaw, emotes, onSubmit);
+    }
+
+    private static void showInternal(Context context, String title, String hint, String initialText,
+                                     String positiveLabel, boolean multiLine, int maxLength,
+                                     String originalRaw, Map<String, String> emotes,
+                                     final OnSubmit onSubmit) {
         if (context == null) return;
         final Activity activity = findActivity(context);
         final Context themed = activity != null ? activity : context;
@@ -111,6 +148,67 @@ final class FrostedInputDialog {
         heading.setTypeface(NativeTheme.titleTypeface());
         heading.setIncludeFontPadding(false);
         content.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+
+        if (originalRaw != null && !CommentText.plain(originalRaw).isEmpty()) {
+            LinearLayout quote = new LinearLayout(themed);
+            quote.setOrientation(LinearLayout.VERTICAL);
+            int qRad = NativeTheme.dp(themed, 14.0f);
+            GradientDrawable quoteBg = NativeTheme.rounded(dark ? 0x14FFFFFF : 0x0D000000, qRad);
+            quoteBg.setStroke(Math.max(1, NativeTheme.dp(themed, 0.5f)), NativeTheme.hairline(themed));
+            quote.setBackground(quoteBg);
+            int qH = NativeTheme.dp(themed, 13.0f);
+            quote.setPadding(qH, NativeTheme.dp(themed, 11.0f), qH, NativeTheme.dp(themed, 9.0f));
+            LinearLayout.LayoutParams quoteLp = new LinearLayout.LayoutParams(-1, -2);
+            quoteLp.topMargin = NativeTheme.dp(themed, 12.0f);
+            content.addView(quote, quoteLp);
+
+            TextView originalView = new TextView(themed);
+            originalView.setTextColor(NativeTheme.foreground(themed));
+            originalView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            originalView.setTypeface(NativeTheme.bodyTypeface());
+            originalView.setLineSpacing(NativeTheme.dp(themed, 3.0f), 1.0f);
+            originalView.setIncludeFontPadding(false);
+            CharSequence built = CommentText.build(themed, originalRaw, emotes, 15, originalView);
+            originalView.setText(linkify(built, themed));
+            originalView.setMovementMethod(LinkMovementMethod.getInstance());
+            originalView.setHighlightColor(0);
+            originalView.setMaxLines(8);
+            originalView.setEllipsize(TextUtils.TruncateAt.END);
+            quote.addView(originalView, new LinearLayout.LayoutParams(-1, -2));
+
+            final String copyText = CommentText.plain(originalRaw);
+            TextView copy = new TextView(themed);
+            copy.setText("复制");
+            copy.setTextColor(NativeTheme.TAB_PINK);
+            copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            copy.setTypeface(NativeTheme.titleTypeface());
+            copy.setIncludeFontPadding(false);
+            copy.setGravity(Gravity.CENTER);
+            int cH = NativeTheme.dp(themed, 13.0f);
+            int cV = NativeTheme.dp(themed, 6.0f);
+            copy.setPadding(cH, cV, cH, cV);
+            copy.setBackground(NativeTheme.rounded(dark ? 0x29FB7299 : 0xFFFFE8EF, NativeTheme.dp(themed, 11.0f)));
+            copy.setClickable(true);
+            copy.setFocusable(true);
+            copy.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Haptics.tap(v);
+                    try {
+                        ClipboardManager manager = (ClipboardManager) themed.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (manager != null) {
+                            manager.setPrimaryClip(ClipData.newPlainText("评论内容", copyText));
+                            Toast.makeText(themed, "已复制全部内容", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(-2, -2);
+            copyLp.topMargin = NativeTheme.dp(themed, 9.0f);
+            copyLp.gravity = Gravity.END;
+            quote.addView(copy, copyLp);
+        }
 
         final EditText input = new EditText(themed);
         if (multiLine) {
@@ -263,6 +361,63 @@ final class FrostedInputDialog {
             }
         });
         dialog.show();
+    }
+
+    private static CharSequence linkify(CharSequence source, final Context themed) {
+        SpannableStringBuilder builder = new SpannableStringBuilder(source);
+        String plain = builder.toString();
+        Matcher matcher = URL_PATTERN.matcher(plain);
+        while (matcher.find()) {
+            int start = matcher.start();
+            int end = matcher.end();
+            while (end > start && isTrailingUrlPunctuation(plain.charAt(end - 1))) {
+                end--;
+            }
+            if (end - start < 4) continue;
+            final String url = normalizeUrl(plain.substring(start, end));
+            ClickableSpan span = new ClickableSpan() {
+                @Override
+                public void onClick(View widget) {
+                    openUrl(themed, url);
+                }
+
+                @Override
+                public void updateDrawState(TextPaint ds) {
+                    ds.setColor(NativeTheme.TAB_PINK);
+                    ds.setUnderlineText(true);
+                }
+            };
+            builder.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return builder;
+    }
+
+    private static boolean isTrailingUrlPunctuation(char c) {
+        return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?'
+            || c == '，' || c == '。' || c == '！' || c == '？' || c == '；' || c == '：'
+            || c == '、' || c == '」' || c == '』';
+    }
+
+    private static String normalizeUrl(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.regionMatches(true, 0, "http://", 0, 7)
+            || value.regionMatches(true, 0, "https://", 0, 8)) {
+            return value;
+        }
+        return "https://" + value;
+    }
+
+    private static void openUrl(Context themed, String url) {
+        if (themed instanceof MainActivity) {
+            ((MainActivity) themed).openLink(url, url);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            themed.startActivity(intent);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static Activity findActivity(Context context) {

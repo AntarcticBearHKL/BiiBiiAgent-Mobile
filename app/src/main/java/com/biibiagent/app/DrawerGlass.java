@@ -43,6 +43,8 @@ final class DrawerGlass {
         frame.setBackground(clipBackground(context));
         frame.setClipChildren(true);
         frame.setClipToOutline(true);
+        // Elevation casts a rounded outer shadow that follows the rounded outline.
+        frame.setElevation(NativeTheme.dp(context, 10.0f));
         final FrostedBackdropView blur = backdrop(context);
         frame.addView(blur, new FrameLayout.LayoutParams(-1, 1));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -2));

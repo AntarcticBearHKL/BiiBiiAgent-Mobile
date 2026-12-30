@@ -444,6 +444,232 @@ html, body { background: transparent; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ==========================================================================
+   BiiBiiAgent flat settings language
+   ========================================================================== */
+:root {
+  --bg-canvas: #F5F5F7;
+  --surface: #FFFFFF;
+  --surface-2: #F7F7F9;
+  --surface-3: #F0F0F3;
+  --border: rgba(24, 24, 27, .08);
+  --border-strong: rgba(24, 24, 27, .16);
+  --text: #18181B;
+  --text-2: #6F7078;
+  --text-3: #A0A1A8;
+  --accent: #FB7299;
+  --accent-hover: #F25C89;
+  --accent-soft: #FFE8EF;
+  --accent-border: rgba(251, 114, 153, .32);
+  --accent-ring: rgba(251, 114, 153, .16);
+  --accent-contrast: #FFFFFF;
+  --success: #2F9A6C;
+  --success-soft: #EAF7F1;
+  --success-border: rgba(47, 154, 108, .24);
+  --warning: #B7791F;
+  --warning-soft: #FFF7E8;
+  --warning-border: rgba(183, 121, 31, .24);
+  --danger: #E5484D;
+  --danger-soft: #FDECEC;
+  --danger-border: rgba(229, 72, 77, .24);
+  --backdrop: rgba(10, 10, 12, .38);
+  --toast-bg: #18181B;
+  --toast-text: #FFFFFF;
+  --modal-shadow: 0 -18px 60px rgba(0, 0, 0, .18);
+}
+html[data-theme="dark"] {
+  --bg-canvas: #0F1012;
+  --surface: #18191C;
+  --surface-2: #202125;
+  --surface-3: #26272C;
+  --border: rgba(255, 255, 255, .08);
+  --border-strong: rgba(255, 255, 255, .16);
+  --text: #F4F2EE;
+  --text-2: #A4A4AC;
+  --text-3: #6F7078;
+  --accent: #FB7299;
+  --accent-hover: #FF8AAD;
+  --accent-soft: rgba(251, 114, 153, .16);
+  --accent-border: rgba(251, 114, 153, .36);
+  --accent-ring: rgba(251, 114, 153, .22);
+  --accent-contrast: #FFFFFF;
+  --success: #63C99A;
+  --success-soft: rgba(99, 201, 154, .12);
+  --success-border: rgba(99, 201, 154, .26);
+  --warning: #E8B15A;
+  --warning-soft: rgba(232, 177, 90, .12);
+  --warning-border: rgba(232, 177, 90, .26);
+  --danger: #FF6B70;
+  --danger-soft: rgba(255, 107, 112, .12);
+  --danger-border: rgba(255, 107, 112, .26);
+  --backdrop: rgba(0, 0, 0, .56);
+  --toast-bg: #F4F2EE;
+  --toast-text: #18181B;
+}
+html, body { background: var(--bg-canvas); }
+body { font-size: 14px; line-height: 1.45; }
+.settings-page { padding: 16px 14px calc(34px + env(safe-area-inset-bottom)); }
+.page-head { align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.page-head h1 { font-size: 29px; font-weight: 760; letter-spacing: -.03em; line-height: 1.15; }
+.page-sub { margin: 7px 0 0; font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.add-link {
+  height: 34px; padding: 0 13px; gap: 5px; margin-top: 2px;
+  border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 650; box-shadow: 0 4px 12px rgba(251, 114, 153, .24);
+}
+.add-link:hover { background: var(--accent-hover); color: #fff; }
+
+.current-card {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 14px; margin-bottom: 20px; border-radius: 18px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); cursor: pointer;
+}
+.current-card:active { opacity: .78; }
+.current-logo {
+  width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0;
+  display: grid; place-items: center; font-size: 15px; font-weight: 750;
+  color: var(--accent); background: var(--accent-soft);
+}
+.current-main { flex: 1; min-width: 0; }
+.current-kicker { font-size: 10.5px; font-weight: 650; letter-spacing: .08em; color: var(--text-3); }
+.current-name { margin-top: 3px; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.current-model { margin-top: 2px; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.current-state { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11px; font-weight: 600; }
+.current-state .dot { background: currentColor; }
+.current-state.ok { color: var(--success); background: var(--success-soft); }
+.current-state.warn { color: var(--warning); background: var(--warning-soft); }
+.current-chev { color: var(--text-3); display: grid; place-items: center; }
+
+.group-label { padding: 0 8px 8px; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; color: var(--text-2); }
+.group-label + .provider-list { margin-bottom: 18px; }
+.provider-list { overflow: hidden; border-radius: 17px; background: var(--surface); border: 1px solid var(--border); }
+.provider-item { border-bottom: 0; background: transparent; }
+.provider-row { min-height: 60px; padding: 12px 14px; gap: 12px; }
+.provider-logo {
+  width: 38px; height: 38px; border-radius: 12px; font-size: 12px;
+  color: var(--accent); background: var(--accent-soft); border: 0;
+}
+.provider-name { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.provider-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-row .status-inline { font-size: 10.5px; font-weight: 600; }
+.provider-chev { width: 18px; display: grid; place-items: center; color: var(--text-3); flex-shrink: 0; }
+.provider-item.active .provider-row > .switch { margin-left: auto; }
+.provider-list { border-radius: 17px; }
+.provider-item + .provider-item .provider-row { border-top: 1px solid var(--border); }
+.provider-hero { background: var(--surface); border: 1px solid var(--border); border-radius: 17px; padding: 14px; margin-bottom: 18px; cursor: pointer; }
+.provider-hero:active { opacity: .8; }
+.hero-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
+.eyebrow { font-size: 10.5px; font-weight: 650; color: var(--text-3); letter-spacing: .05em; }
+.status-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 650; color: var(--success); background: var(--success-soft); padding: 4px 8px; border-radius: 999px; }
+.status-pill.warn { color: var(--warning); background: var(--warning-soft); }
+.status-pill.muted { color: var(--text-3); background: var(--surface-3); }
+.status-pill i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; display: block; }
+.hero-main { display: flex; align-items: center; gap: 12px; }
+.hero-name { font-size: 18px; font-weight: 730; letter-spacing: -.015em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-sub { margin-top: 4px; font-size: 11.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-meta { display: flex; align-items: center; gap: 7px; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--text-3); flex-wrap: wrap; }
+.hero-meta b { color: var(--text-2); font-weight: 600; }
+.provider-row .provider-logo { width: 36px; height: 36px; border-radius: 11px; font-size: 11px; }
+.provider-logo.muted-logo { background: var(--surface-3); color: var(--text-2); }
+.provider-row .status-pill { flex-shrink: 0; }
+.provider-row .switch { transform: scale(.9); transform-origin: right center; margin-right: -4px; }
+.add-provider { margin-top: 10px; width: 100%; height: 48px; border-radius: 15px; border: 1px dashed var(--border-strong); background: transparent; color: var(--text-2); display: flex; align-items: center; justify-content: center; gap: 7px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.add-provider:active { background: var(--surface-3); }
+.provider-note { margin: 8px 4px 0; font-size: 10.5px; line-height: 1.55; color: var(--text-3); }
+.provider-page-head { align-items: center; padding: 0 2px; margin-bottom: 12px; }
+.provider-title-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.provider-page-head h1 { font-size: 25px; }
+.back-btn, .add-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; padding: 0; flex: 0 0 auto; cursor: pointer; }
+.back-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.add-btn { border: 0; background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(251, 114, 153, .24); }
+.empty-providers { padding: 28px 16px; border-radius: 17px; background: var(--surface); border: 1px solid var(--border); }
+.empty-providers .help { margin-bottom: 14px; font-size: 12.5px; }
+
+/* Bottom-sheet presentation for add flow and provider editor. */
+.layer { align-items: flex-end; padding: 0; background: var(--backdrop); }
+.modal, .edit-sheet {
+  width: 100%; max-width: none; max-height: 92vh; margin: 0;
+  border: 0; border-top: 1px solid var(--border);
+  border-radius: 24px 24px 0 0; background: var(--surface);
+  box-shadow: var(--modal-shadow);
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translateY(22px);
+}
+.layer.open .modal, .layer.open .edit-sheet { transform: none; }
+body[data-device="mobile"] .modal { max-width: none; width: 100%; max-height: 92vh; }
+body[data-device="mobile"] .modal-head { padding: 16px 18px 12px; }
+body[data-device="mobile"] .modal-body { padding: 2px 18px 16px; }
+body[data-device="mobile"] .modal-foot { padding: 12px 18px 16px; }
+.modal-head, .sheet-head { padding: 16px 18px 12px; }
+.modal-head::before, .sheet-head::before {
+  content: ""; display: block; width: 36px; height: 4px; margin: 0 auto 14px;
+  border-radius: 999px; background: var(--border-strong);
+}
+.modal-title { font-size: 18px; font-weight: 730; letter-spacing: -.02em; }
+.modal-sub { margin-top: 4px; font-size: 12px; color: var(--text-2); }
+.modal-body { padding: 2px 18px 16px; }
+.modal-foot { padding: 12px 18px 16px; background: var(--surface); border-top: 1px solid var(--border); gap: 8px; }
+.foot-actions { gap: 8px; }
+.btn { height: 40px; padding: 0 15px; border-radius: 12px; border-color: var(--border); background: var(--surface-2); font-size: 13px; font-weight: 650; }
+.btn.sm { height: 34px; padding: 0 11px; border-radius: 10px; font-size: 12px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(251, 114, 153, .2); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.ghost { background: transparent; }
+.link-btn { color: var(--accent); font-weight: 650; }
+.icon-close { width: 32px; height: 32px; border-radius: 10px; background: var(--surface-3); color: var(--text-2); }
+.input, .select, .secret-box { height: 42px; border-radius: 12px; background: var(--surface-2); border-color: var(--border); font-size: 13px; padding-left: 12px; padding-right: 12px; }
+.textarea { border-radius: 12px; background: var(--surface-2); border-color: var(--border); }
+.form-label { margin-bottom: 7px; font-size: 12px; color: var(--text-2); }
+.form-stack { gap: 13px; }
+.preset-search .input { padding-left: 32px; }
+.preset-card { border-radius: 13px; padding: 10px 11px; background: var(--surface-2); border-color: var(--border); }
+.preset-logo { width: 32px; height: 32px; border-radius: 10px; background: var(--surface-3); }
+.group-row { gap: 5px; overflow-x: auto; padding-bottom: 2px; margin-bottom: 10px; }
+.group-btn { height: 30px; padding: 0 11px; border-radius: 999px; flex-shrink: 0; }
+.group-btn.active { background: var(--accent-soft); color: var(--accent); }
+.selected-box { border-radius: 14px; background: var(--surface-2); border-color: var(--border); padding: 11px 12px; }
+.back-link { color: var(--accent); margin-bottom: 10px; }
+.adv-details, .add-test, .debug-steps, .debug-log-wrap, .debug-result { border-radius: 12px; background: var(--surface-2); border-color: var(--border); }
+.check-line input { accent-color: var(--accent); }
+
+/* Provider editor sheet */
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.sheet-head-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.sheet-title { font-size: 18px; font-weight: 730; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-2); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 18px 18px; }
+.sheet-enable { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0 14px; }
+.sheet-enable-title { font-size: 14px; font-weight: 650; }
+.sheet-enable-sub { margin-top: 2px; font-size: 11.5px; color: var(--text-2); }
+.sheet-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+.sheet-foot .btn { flex: 1; height: 44px; border-radius: 14px; }
+.sheet-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 16px; border-radius: 13px; background: var(--surface-2); }
+.sheet-tabs .subtab { flex: 1; justify-content: center; height: 36px; margin: 0; border: 0; border-radius: 10px; font-size: 13px; color: var(--text-2); }
+.sheet-tabs .subtab.active { color: #fff; background: var(--accent); box-shadow: 0 3px 10px rgba(251, 114, 153, .22); }
+.sheet-tabs .subtab.active .subtab-count { color: rgba(255, 255, 255, .82); }
+.provider-tabs { display: block; margin-bottom: 14px; border: 0; }
+.sheet-toolbar { display: flex; justify-content: flex-end; margin: -6px 0 8px; }
+.provider-detail { padding: 0; }
+.model-row { min-height: 56px; padding: 10px 0; }
+.model-name { font-size: 13.5px; }
+.model-meta { font-size: 11.5px; }
+.switch { width: 46px; height: 28px; background: var(--border-strong); }
+.switch::after { top: 3px; left: 3px; width: 22px; height: 22px; box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+.base-url-row { margin-bottom: 14px; }
+.base-url-row .field-line { gap: 8px; }
+.base-url-row .input { min-width: 0; flex: 1; }
+.sheet-empty { padding: 18px 0; color: var(--text-3); font-size: 12.5px; text-align: center; }
+.toast { border-radius: 12px; padding: 9px 14px; }
+
+@media (min-width: 640px) {
+  .settings-page { max-width: 560px; margin: 0 auto; padding-top: 24px; }
+  .layer { align-items: center; padding: 24px; }
+  .modal, .edit-sheet, body[data-device="mobile"] .modal { max-width: 500px; border-radius: 24px; border-top: 0; }
+  .modal-head::before, .sheet-head::before { display: none; }
+}
 </style>
 </head>
 <body data-device="mobile">
@@ -1944,37 +2170,95 @@ testContextKey: null,
     syncChrome();
   }
 
+  function providerModelLabel(p) {
+    const m = p.models.find((x) => x.enabled) || p.models.find((x) => x.id === p._activeModelId) || p.models[0];
+    return m ? (m.name || m.id) : '尚未选择模型';
+  }
+
+  function protocolLabel(v) {
+    const raw = String(v || '').toLowerCase();
+    if (raw === 'openai-chat' || raw === 'openai') return 'OpenAI Chat';
+    if (raw === 'openai-responses') return 'OpenAI Responses';
+    if (raw === 'anthropic') return 'Anthropic';
+    if (raw === 'gemini') return 'Gemini';
+    return v || 'OpenAI Chat';
+  }
+
+  function providerDescLine(p) {
+    const count = (p.models || []).length;
+    const base = p.enabled ? providerModelLabel(p) : (p.desc || providerModelLabel(p));
+    return base + ' · ' + count + ' 个模型';
+  }
+
   function renderPage() {
     const page = $('#page'); if (!page) return;
     if (state.expandedProviderId && !getProvider(state.expandedProviderId)) state.expandedProviderId = null;
+    const current = activeProvider();
+    let summaryHtml = '';
+    if (current) {
+      const sm = statusMeta(effectiveStatus(current));
+      const stateCls = sm.cls === 'ok' ? '' : (sm.cls === 'warn' ? 'warn' : 'muted');
+      const proto = (current.protocols || []).length ? current.protocols[0] : (current.protocol || '');
+      const metaBits = [];
+      if (proto) metaBits.push('<b>' + esc(protocolLabel(proto)) + '</b>');
+      if (current.latency) metaBits.push('<span>延迟 ' + esc(String(current.latency)) + ' ms</span>');
+      if (current.lastTest) metaBits.push('<span>' + esc(current.lastTest === '尚未测试' ? '尚未测试' : current.lastTest + '测试') + '</span>');
+      summaryHtml = '<div class="provider-hero" data-action="open-provider" data-provider="' + esc(current.id) + '" role="button" tabindex="0">' +
+        '<div class="hero-top"><span class="eyebrow">当前使用</span><span class="status-pill ' + stateCls + '"><i></i>' + sm.label + '</span></div>' +
+        '<div class="hero-main"><div class="provider-logo">' + esc(current.initials) + '</div><div style="min-width:0"><div class="hero-name">' + esc(current.name) + '</div><div class="hero-sub">' + esc(providerModelLabel(current)) + '</div></div></div>' +
+        (metaBits.length ? '<div class="hero-meta">' + metaBits.join('<span>·</span>') + '</div>' : '') +
+      '</div>';
+    }
     let listHtml;
     if (state.providers.length) {
-      listHtml = state.providers.map(providerItemHtml).join('');
+      const enabled = state.providers.filter((p) => p.enabled);
+      const others = state.providers.filter((p) => !p.enabled);
+      listHtml = '';
+      if (enabled.length) listHtml += '<div class="group-label">已启用</div><div class="provider-list">' + enabled.map(providerItemHtml).join('') + '</div>';
+      if (others.length) listHtml += '<div class="group-label">其他提供商</div><div class="provider-list">' + others.map(providerItemHtml).join('') + '</div>';
+      listHtml += '<button type="button" class="add-provider" data-action="open-add">' + icon('plus', 15) + ' 添加提供商</button>';
+      listHtml += '<div class="provider-note">只保存你主动配置的服务商与密钥；模型请求直接发送到对应服务商。</div>';
     } else {
-      listHtml = '<div class="empty-providers"><div class="help" style="margin:0 0 10px">暂无提供商</div><button type="button" class="btn sm" data-action="open-add">' + icon('plus', 13) + ' 添加提供商</button></div>';
+      listHtml = '<div class="empty-providers"><div class="help">还没有接入模型服务商，添加后即可在对话中选择模型。</div><button type="button" class="btn primary sm" data-action="open-add">' + icon('plus', 13) + ' 添加提供商</button></div>';
     }
+    const editing = state.expandedProviderId ? getProvider(state.expandedProviderId) : null;
+    const editLayer = editing
+      ? '<div class="layer open" id="editLayer" aria-hidden="false"><div class="edit-sheet" role="dialog" aria-modal="true" aria-label="编辑服务商">' +
+          '<div class="sheet-head">' +
+            '<div class="sheet-head-main"><span class="provider-logo">' + esc(editing.initials) + '</span><span style="min-width:0"><div class="sheet-title">' + esc(editing.name) + '</div><div class="sheet-sub">' + esc(providerModelLabel(editing)) + ' · ' + esc(statusMeta(effectiveStatus(editing)).label) + '</div></span></div>' +
+            '<button type="button" class="icon-close" data-action="close-detail" aria-label="关闭">' + icon('x', 15) + '</button>' +
+          '</div>' +
+          '<div class="sheet-body">' + renderProviderDetail(editing) + '</div>' +
+          '<div class="sheet-foot">' +
+            '<button type="button" class="btn" data-action="sheet-test">' + icon('play', 12) + ' 测试连接</button>' +
+            '<button type="button" class="btn primary" data-action="sheet-save">保存</button>' +
+          '</div>' +
+        '</div></div>'
+      : '';
     page.innerHTML =
-      '<header class="page-head">' +
-        '<h1>Provider</h1>' +
-        '<button type="button" class="add-link" data-action="open-add" aria-label="添加提供商">' + icon('plus', 12) + ' 添加提供商</button>' +
+      '<header class="page-head provider-page-head">' +
+        '<div class="provider-title-wrap"><button type="button" class="back-btn" data-action="go-back" aria-label="返回设置">' + icon('chevronLeft', 17) + '</button><h1>模型接入</h1></div>' +
+        '<button type="button" class="add-btn" data-action="open-add" aria-label="添加提供商">' + icon('plus', 17) + '</button>' +
       '</header>' +
-      '<div class="provider-list">' + listHtml + '</div>';
+      summaryHtml + listHtml + editLayer;
     syncChrome();
     __appScheduleSave();
   }
 
   function providerItemHtml(p) {
-    const sm = statusMeta(effectiveStatus(p));
-    const expanded = state.expandedProviderId === p.id;
-    return '<div class="provider-item" data-id="' + esc(p.id) + '">' +
+    const active = !!p.enabled;
+    const inactiveLabel = (p.keyMasked || p.local || p.authNone) ? '未启用' : '未配置';
+    return '<div class="provider-item' + (active ? ' active' : '') + '" data-id="' + esc(p.id) + '">' +
       '<div class="provider-row">' +
-        '<span class="provider-logo">' + esc(p.initials) + '</span>' +
+        '<span class="provider-logo' + (active ? '' : ' muted-logo') + '">' + esc(p.initials) + '</span>' +
         '<div class="provider-main">' +
-          '<div class="provider-title"><span class="provider-name">' + esc(p.name) + '</span><span class="status-inline ' + sm.cls + '"><i class="dot"></i>' + sm.label + '</span></div>' +
+          '<div class="provider-name">' + esc(p.name) + '</div>' +
+          '<div class="provider-sub">' + esc(providerDescLine(p)) + '</div>' +
         '</div>' +
-        '<button type="button" class="switch" role="switch" aria-checked="' + (p.enabled ? 'true' : 'false') + '" aria-label="' + (p.enabled ? '停用 ' : '启用 ') + esc(p.name) + '" data-action="toggle-provider" data-provider="' + esc(p.id) + '"></button>' +
+        (active
+          ? '<button type="button" class="switch" role="switch" aria-checked="true" aria-label="停用 ' + esc(p.name) + '" data-action="toggle-provider" data-provider="' + esc(p.id) + '"></button>'
+          : '<span class="status-pill muted"><i></i>' + inactiveLabel + '</span><span class="provider-chev">' + icon('chevronRight', 14) + '</span>') +
       '</div>' +
-      (expanded ? '<div class="provider-detail">' + renderProviderDetail(p) + '</div>' : '') +
     '</div>';
   }
 
@@ -1985,13 +2269,16 @@ testContextKey: null,
   function renderProviderDetail(p) {
     const tab = state.selectedTab === 'connection' ? 'connection' : 'models';
     const body = tab === 'connection' ? renderConnectionTab(p) : renderModelsTab(p);
-    return '<div class="provider-tabs">' +
-      '<div class="subtabs" role="tablist">' +
-        '<button type="button" class="subtab' + (tab === 'models' ? ' active' : '') + '" role="tab" aria-selected="' + (tab === 'models') + '" data-action="set-tab" data-tab="models">模型</button>' +
-        '<button type="button" class="subtab' + (tab === 'connection' ? ' active' : '') + '" role="tab" aria-selected="' + (tab === 'connection') + '" data-action="set-tab" data-tab="connection">连接</button>' +
-      '</div>' +
-      '<div class="tabs-extra">' + (tab === 'models' ? refreshModelsLinkHtml(p) : '') + '</div>' +
-    '</div><div class="subtab-body">' + body + '</div>';
+    const switchRow = '<div class="sheet-enable"><div><div class="sheet-enable-title">启用</div><div class="sheet-enable-sub">同一时间仅启用一个服务商</div></div>' +
+      '<button type="button" class="switch" role="switch" aria-checked="' + (p.enabled ? 'true' : 'false') + '" aria-label="' + (p.enabled ? '停用 ' : '启用 ') + esc(p.name) + '" data-action="toggle-provider" data-provider="' + esc(p.id) + '"></button></div>';
+    return switchRow +
+      '<div class="provider-tabs">' +
+        '<div class="sheet-tabs subtabs" role="tablist">' +
+          '<button type="button" class="subtab' + (tab === 'models' ? ' active' : '') + '" role="tab" aria-selected="' + (tab === 'models') + '" data-action="set-tab" data-tab="models">模型 <span class="subtab-count">' + (p.models || []).length + '</span></button>' +
+          '<button type="button" class="subtab' + (tab === 'connection' ? ' active' : '') + '" role="tab" aria-selected="' + (tab === 'connection') + '" data-action="set-tab" data-tab="connection">连接</button>' +
+        '</div>' +
+        (tab === 'models' ? '<div class="sheet-toolbar">' + refreshModelsLinkHtml(p) + '</div>' : '') +
+      '</div><div class="subtab-body">' + body + '</div>';
   }
 
   function modelRowHtml(p, m) {
@@ -2077,8 +2364,15 @@ testContextKey: null,
         '<button type="button" class="btn sm" data-action="edit-key" data-provider="' + esc(p.id) + '">配置密钥</button>' +
       '</div>';
     }
-    return '<div class="form-row">' +
-        '<label class="form-label">' + esc(keyFieldLabel(meta, p)) + '</label>' + secretHtml +
+    const baseValue = p.baseUrl || p.baseUrlDefault || '';
+    const basePlaceholder = p.placeholder || p.baseUrlTemplate || 'https://api.example.com/v1';
+    const baseHtml = '<div class="form-row base-url-row">' +
+        '<label class="form-label" for="baseUrlInput">Base URL</label>' +
+        '<div class="field-line"><input class="input mono" id="baseUrlInput" value="' + esc(baseValue) + '" placeholder="' + esc(basePlaceholder) + '" spellcheck="false" autocomplete="off">' +
+        (p.baseUrlDefault && p.baseUrl !== p.baseUrlDefault ? '<button type="button" class="btn ghost sm" data-action="reset-base-url" data-provider="' + esc(p.id) + '">恢复默认</button>' : '') +
+        '</div></div>';
+    return baseHtml + '<div class="form-row">' +
+        '<label class="form-label" for="newKeyInput">' + esc(keyFieldLabel(meta, p)) + '</label>' + secretHtml +
       '</div>' +
       renderTestTab(p);
   }
@@ -2285,9 +2579,9 @@ testContextKey: null,
     if (!a.open) { layer.innerHTML = ''; return; }
     if (a.step === 1) {
       layer.innerHTML =
-        '<div class="modal add-modal" role="dialog" aria-modal="true" aria-label="添加提供商">' +
+        '<div class="modal add-modal" role="dialog" aria-modal="true" aria-label="添加服务商">' +
           '<div class="modal-head">' +
-            '<div><h3 class="modal-title">添加提供商</h3><p class="modal-sub">第 1 步，共 2 步</p></div>' +
+            '<div><h3 class="modal-title">添加服务商</h3><p class="modal-sub">第 1 步，共 2 步</p></div>' +
             '<button type="button" class="icon-close" data-action="close-add" aria-label="关闭">' + icon('x', 15) + '</button>' +
           '</div>' +
           '<div class="modal-body">' +
@@ -3212,6 +3506,71 @@ testContextKey: null,
     if (willExpand) setTimeout(() => { const el = document.querySelector('.provider-item[data-id="' + id + '"]'); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 40);
   }
 
+  function closeProviderDetail() {
+    if (state.debugRunning) cancelDebug();
+    state.expandedProviderId = null;
+    state.selectedTab = 'models';
+    state.editingKeyFor = null;
+    state.confirmDelete = null;
+    state.modelQuery = '';
+    state.modelLimit = 8;
+    renderPage();
+  }
+
+  function applySheetBaseUrl(p) {
+    const input = document.getElementById('baseUrlInput');
+    if (!input) return true;
+    const url = String(input.value || '').trim();
+    const required = p.custom || p.requiresBaseUrl;
+    if ((required && !/^https?:\/\/[^\s]+$/i.test(url)) || (!required && url && !/^https?:\/\/[^\s]+$/i.test(url))) {
+      toast('请输入以 http:// 或 https:// 开头的 Base URL');
+      return false;
+    }
+    p.baseUrl = url;
+    p.baseUrlCustomized = url !== (p.baseUrlDefault || '');
+    return true;
+  }
+
+  function sheetSave() {
+    const p = getProvider(state.expandedProviderId); if (!p) return;
+    if (!applySheetBaseUrl(p)) return;
+    const keyInput = document.getElementById('newKeyInput');
+    if (keyInput) {
+      const key = String(keyInput.value || '').trim();
+      if (key) {
+        if (key.length < 4) { toast('请输入有效的 API Key'); return; }
+        p.secret = key; p.keyMasked = maskKey(key); p.keySource = 'stored';
+        if (p.status === 'needs_key') p.status = 'untested';
+        p.errorMessage = '';
+      }
+    }
+    resetTestContext();
+    closeProviderDetail();
+    toast('已保存');
+  }
+
+  function sheetTest() {
+    const p = getProvider(state.expandedProviderId); if (!p) return;
+    if (state.debugRunning) { toast('正在测试中'); return; }
+    if (!applySheetBaseUrl(p)) return;
+    const keyInput = document.getElementById('newKeyInput');
+    if (keyInput) {
+      const key = String(keyInput.value || '').trim();
+      if (key) {
+        if (key.length < 4) { toast('请输入有效的 API Key'); return; }
+        p.secret = key; p.keyMasked = maskKey(key); p.keySource = 'stored';
+        if (p.status === 'needs_key') p.status = 'untested';
+        p.errorMessage = '';
+      }
+    }
+    state.selectedTab = 'connection';
+    state.editingKeyFor = null;
+    resetTestContext();
+    ensureTestContext(p);
+    renderPage();
+    runDebug();
+  }
+
   function deleteProvider(id) {
     const p = getProvider(id); if (!p) return;
     const name = p.name;
@@ -3245,6 +3604,7 @@ testContextKey: null,
     const layerTarget = e.target.closest ? e.target.closest('.layer') : null;
     if (layerTarget && e.target === layerTarget) {
       if (layerTarget.id === 'addLayer') { if (!state.add.testing) closeAdd(); }
+      else if (layerTarget.id === 'editLayer') closeProviderDetail();
       return;
     }
     const row = e.target.closest ? e.target.closest('.provider-row') : null;
@@ -3261,6 +3621,11 @@ testContextKey: null,
       case 'toggle-provider-detail': toggleProviderDetail(el.dataset.id); break;
       case 'set-tab': setTab(el.dataset.tab); break;
       case 'open-add': openAdd(); break;
+      case 'go-back': if (window.BiBiiHost && window.BiBiiHost.finishPage) window.BiBiiHost.finishPage(); else if (history.length > 1) history.back(); break;
+      case 'open-provider': toggleProviderDetail(el.dataset.provider); break;
+      case 'close-detail': closeProviderDetail(); break;
+      case 'sheet-save': sheetSave(); break;
+      case 'sheet-test': sheetTest(); break;
       case 'close-add': if (!state.add.testing) closeAdd(); break;
       case 'add-back': if (!state.add.testing) { state.add.step = 1; state.add.presetId = null; state.add.detail = null; state.add.blockedEntry = null; state.add.discoveredModels = []; state.add.discoverStatus = ''; state.add.formDraft = null; state.add.allowSkip = false; renderAddLayer(); } break;
       case 'add-group': state.add.group = el.dataset.group; refreshPresetGrid(); break;

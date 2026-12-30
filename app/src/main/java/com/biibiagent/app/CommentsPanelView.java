@@ -115,7 +115,7 @@ final class CommentsPanelView extends FrameLayout {
     private final BiliExtras extras;
     private int bottomOverlayHeight;
     private boolean hasMore;
-    private FrostedBackdropView headerBlur;
+    private View headerBlur;
     private final TextView hot;
     private final TextView latest;
     private final int[] sortTextColor = new int[2];
@@ -145,9 +145,7 @@ final class CommentsPanelView extends FrameLayout {
     private final Runnable blurResumeRunnable = new Runnable() {
         @Override // java.lang.Runnable
         public void run() {
-            if (CommentsPanelView.this.headerBlur != null) {
-                CommentsPanelView.this.headerBlur.setCapturePaused(false);
-            }
+            // Solid header has no backdrop capture to resume.
         }
     };
     private int sort;
@@ -351,12 +349,8 @@ final class CommentsPanelView extends FrameLayout {
         contentHost.setBackgroundColor(NativeTheme.surface(context));
         contentHost.addView(this.list, new FrameLayout.LayoutParams(-1, -1));
         addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
-        this.headerBlur = new FrostedBackdropView(context);
-        this.headerBlur.setSource(contentHost);
-        this.headerBlur.setFrameIntervalMs(45L);
-        this.headerBlur.setBlurRadiusDp(NativeTheme.MAX_GLASS_BLUR_DP);
-        this.headerBlur.setGpuBlurEnabled(false);
-        this.headerBlur.setTint(NativeTheme.videoGlassTint(context, NativeTheme.isDark(context)));
+        this.headerBlur = new View(context);
+        this.headerBlur.setBackgroundColor(NativeTheme.surface(context));
         FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
         headerBlurParams.gravity = 48;
         addView(this.headerBlur, headerBlurParams);
@@ -634,11 +628,12 @@ final class CommentsPanelView extends FrameLayout {
         if (target == null || target.rpid <= 0 || this.destroyed) return;
         final String name = (target.user == null || target.user.isEmpty()) ? "用户" : target.user;
         final String prefix = "回复 @" + name + " :";
-        FrostedInputDialog.show(this.context,
+        FrostedInputDialog.showReply(this.context,
             replyingToReply ? "回复 " + name : "回复 " + name + " 的评论",
             "回复 @" + name,
             replyingToReply ? prefix + " " : "",
             "发送", false, 1000,
+            target.message, target.emotes,
             new FrostedInputDialog.OnSubmit() {
                 @Override
                 public void submit(String text) {

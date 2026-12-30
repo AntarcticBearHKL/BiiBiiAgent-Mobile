@@ -97,6 +97,9 @@ final class DanmakuView extends FrameLayout {
         long startedAt;
         float width;
         float x;
+        String sourceText;
+        int color;
+        int lane;
 
         private Active() {
         }
@@ -198,8 +201,12 @@ final class DanmakuView extends FrameLayout {
     }
 
     private void applyStoredSettings() {
+        float oldSpeedFactor = this.speedFactor;
+        float oldSize = this.textSizePercent;
+        float oldArea = this.areaFraction;
+        int oldWeight = this.fontWeight;
         this.textSizePercent = DanmakuSettings.size(this.context);
-        this.opacity = Math.max(0.1f, Math.min(1.0f, DanmakuSettings.opacity(this.context) / 100.0f));
+        this.opacity = Math.max(0.0f, Math.min(1.0f, DanmakuSettings.opacity(this.context) / 100.0f));
         this.speedFactor = Math.max(0.5f, Math.min(2.0f, DanmakuSettings.speed(this.context) / 100.0f));
         this.areaFraction = Math.max(0.05f, Math.min(1.0f, DanmakuSettings.area(this.context) / 100.0f));
         int weight = DanmakuSettings.weight(this.context);
@@ -212,6 +219,47 @@ final class DanmakuView extends FrameLayout {
         Typeface typeface = typefaceForWeight(this.fontWeight);
         this.paint.setTypeface(typeface);
         this.measurePaint.setTypeface(typeface);
+        if (this.active != null && !this.active.isEmpty()
+                && (oldSpeedFactor != this.speedFactor || oldSize != this.textSizePercent
+                || oldArea != this.areaFraction || oldWeight != this.fontWeight
+                || oldWeight != this.fontWeight)) {
+            restyleActive(oldSpeedFactor);
+        }
+    }
+
+    /** Apply opacity/size/speed/area/weight changes to danmaku already on screen. */
+    private void restyleActive(float oldSpeedFactor) {
+        if (this.active == null || this.active.isEmpty() || getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        float textSp = Math.max(8.0f, (this.textSizePercent * DanmakuSettings.BASE_TEXT_SP) / 100.0f);
+        float textPx = TypedValue.applyDimension(2, textSp, getResources().getDisplayMetrics());
+        float laneHeight = Math.max(NativeTheme.dp(this.context, 24.0f), NativeTheme.dp(this.context, 6.0f) + textPx);
+        int lanes = Math.max(1, (int) ((getHeight() * this.areaFraction) / laneHeight));
+        long now = System.currentTimeMillis();
+        float ratio = this.speedFactor / Math.max(0.01f, oldSpeedFactor);
+        for (Active item : this.active) {
+            if (item.sourceText == null) continue;
+            item.lane = Math.max(0, Math.min(lanes - 1, item.lane));
+            item.laneY = NativeTheme.dp(this.context, 12.0f) + item.lane * laneHeight;
+            this.measurePaint.setTextSize(textPx);
+            String text = item.sourceText;
+            float maxWidth = Math.max(NativeTheme.dp(this.context, 120.0f), getWidth() - NativeTheme.dp(this.context, 32.0f));
+            float measured = this.measurePaint.measureText(text);
+            if (measured > maxWidth) {
+                text = TextUtils.ellipsize(text, this.measurePaint, maxWidth, TextUtils.TruncateAt.END).toString();
+                measured = this.measurePaint.measureText(text);
+            }
+            item.width = measured;
+            item.bitmap = texture(text, measured, textPx, item.color, laneHeight);
+            if (Math.abs(ratio - 1.0f) > 0.001f) {
+                item.speed = Math.max(1.0f, item.speed * ratio);
+                float traveled = Math.max(0.0f, getWidth() - item.x);
+                float elapsed = traveled / item.speed;
+                item.startedAt = now - (long) (elapsed * 1000.0f);
+            }
+        }
+        invalidate();
     }
 
     private static Typeface typefaceForWeight(int weight) {
@@ -750,6 +798,9 @@ final class DanmakuView extends FrameLayout {
         int itemColor = item.color == 0 ? -1 : (-16777216) | item.color;
         Active entry = new Active();
         entry.bitmap = texture(text, measured, textPx, itemColor, laneHeight);
+        entry.sourceText = item.text;
+        entry.color = itemColor;
+        entry.lane = chosen;
         entry.width = measured;
         entry.laneY = y;
         entry.speed = speed;

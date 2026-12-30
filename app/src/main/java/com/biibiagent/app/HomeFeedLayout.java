@@ -30,14 +30,14 @@ final class HomeFeedLayout {
         return !isDouyin(context);
     }
 
-    /** 抖音模式's own fullscreen toggle; defaults to on. */
+    /** 抖音模式 is always fullscreen; the old toggle is no longer exposed. */
     static boolean douyinFullscreen(Context context) {
-        return NativeTheme.prefs(context).getBoolean(FULLSCREEN_KEY, true);
+        return true;
     }
 
-    /** Effective feed layout after applying 抖音模式 + its 全屏模式 switch. */
+    /** Effective feed layout: 抖音模式 always means the fullscreen immersive feed. */
     static int mode(Context context) {
-        return isDouyin(context) && douyinFullscreen(context) ? IMMERSIVE : GRID;
+        return isDouyin(context) ? IMMERSIVE : GRID;
     }
 
     /** Layout-mode API kept for settings/cycling; immersive maps to 抖音, grid to Bilibili. */
@@ -63,9 +63,10 @@ final class HomeFeedLayout {
     }
 
     static void setDouyinFullscreen(Context context, boolean fullscreen) {
-        boolean immersive = isDouyin(context) && fullscreen;
+        // Kept for source compatibility; 抖音模式 is always fullscreen.
+        boolean immersive = isDouyin(context);
         NativeTheme.prefs(context).edit()
-            .putBoolean(FULLSCREEN_KEY, fullscreen)
+            .putBoolean(FULLSCREEN_KEY, true)
             .putBoolean(LEGACY_GRID_KEY, !immersive)
             .apply();
     }

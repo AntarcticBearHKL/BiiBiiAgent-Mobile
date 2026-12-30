@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -26,8 +27,8 @@ import android.widget.Toast;
  * every in-app LLM call reads.
  */
 public final class ProviderSettingsActivity extends Activity {
-    private static final int PAGE_BG_LIGHT = 0xFFF4F4F3;
-    private static final int PAGE_BG_DARK = 0xFF111211;
+    private static final int PAGE_BG_LIGHT = 0xFFF5F5F7;
+    private static final int PAGE_BG_DARK = 0xFF0F1012;
 
     private WebView webView;
 
@@ -130,6 +131,17 @@ public final class ProviderSettingsActivity extends Activity {
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
+        webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void finishPage() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        finish();
+                    }
+                });
+            }
+        }, "BiBiiHost");
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
 

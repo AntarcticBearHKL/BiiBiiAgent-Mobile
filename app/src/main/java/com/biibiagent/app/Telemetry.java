@@ -8,6 +8,9 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 
 import org.json.JSONObject;
@@ -42,6 +45,13 @@ final class Telemetry {
     private static final int MAX_EXTRA_BYTES = 128 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int READ_TIMEOUT_MS = 5000;
+    private static final long HEARTBEAT_INTERVAL_MS = 60000L;
+    private static final Object HEARTBEAT_LOCK = new Object();
+    private static HandlerThread heartbeatThread;
+    private static Handler heartbeatHandler;
+    private static boolean heartbeatRunning;
+    private static String heartbeatUser = "";
+    private static Runnable heartbeatTask;
 
     private Telemetry() {
     }
@@ -154,6 +164,109 @@ final class Telemetry {
             worker.setDaemon(true);
             worker.start();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** Start (or keep) the 60s heartbeat loop for the signed-in user. Idempotent. */
+    static void startHeartbeat(final Context context, String user) {
+        try {
+            if (context == null) return;
+            final String raw = user == null ? "" : user;
+            if (raw.trim().isEmpty()) return;
+            final Context app = context.getApplicationContext();
+            synchronized (HEARTBEAT_LOCK) {
+                if (heartbeatRunning && raw.equals(heartbeatUser)) return;
+                stopHeartbeatLocked();
+                Handler handler = ensureHeartbeatHandler();
+                if (handler == null) return;
+                heartbeatRunning = true;
+                heartbeatUser = raw;
+                heartbeatTask = new Runnable() {
+                    @Override
+                    public void run() {
+                        final String current;
+                        synchronized (HEARTBEAT_LOCK) {
+                            if (!heartbeatRunning || this != heartbeatTask) return;
+                            current = heartbeatUser;
+                        }
+                        sendHeartbeatAsync(app, current);
+                        synchronized (HEARTBEAT_LOCK) {
+                            if (heartbeatRunning && this == heartbeatTask && heartbeatHandler != null) {
+                                heartbeatHandler.postDelayed(this, HEARTBEAT_INTERVAL_MS);
+                            }
+                        }
+                    }
+                };
+                handler.post(heartbeatTask);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Stop the heartbeat loop when the app goes to background, logs out, or exits. */
+    static void stopHeartbeat() {
+        try {
+            synchronized (HEARTBEAT_LOCK) {
+                stopHeartbeatLocked();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void stopHeartbeatLocked() {
+        heartbeatRunning = false;
+        heartbeatUser = "";
+        if (heartbeatHandler != null && heartbeatTask != null) {
+            try {
+                heartbeatHandler.removeCallbacks(heartbeatTask);
+            } catch (Throwable ignored) {
+            }
+        }
+        heartbeatTask = null;
+    }
+
+    private static Handler ensureHeartbeatHandler() {
+        try {
+            if (heartbeatThread == null || !heartbeatThread.isAlive()) {
+                heartbeatThread = new HandlerThread("biibiagent-telemetry-heartbeat");
+                heartbeatThread.start();
+                heartbeatHandler = new Handler(heartbeatThread.getLooper());
+            } else if (heartbeatHandler == null) {
+                Looper looper = heartbeatThread.getLooper();
+                if (looper != null) heartbeatHandler = new Handler(looper);
+            }
+            return heartbeatHandler;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void sendHeartbeatAsync(final Context app, final String user) {
+        try {
+            if (app == null || user == null || user.trim().isEmpty()) return;
+            final JSONObject payload = buildDevicePayload(app, user);
+            Thread worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        boolean ok = postJson("/telemetry/v1/heartbeat", payload);
+                        if (!ok) {
+                            try {
+                                Thread.sleep(700L);
+                            } catch (InterruptedException ignored) {
+                            }
+                            ok = postJson("/telemetry/v1/heartbeat", payload);
+                        }
+                        if (!ok) logLocal("heartbeat report failed");
+                    } catch (Throwable failure) {
+                        logLocal("heartbeat report error: " + failure.getClass().getSimpleName());
+                    }
+                }
+            }, "biibiagent-telemetry-heartbeat-net");
+            worker.setDaemon(true);
+            worker.start();
+        } catch (Throwable failure) {
+            logLocal("heartbeat payload error: " + failure.getClass().getSimpleName());
         }
     }
 

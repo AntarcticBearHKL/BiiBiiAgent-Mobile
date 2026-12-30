@@ -19,6 +19,7 @@ final class FrostedInputBox {
     final FrameLayout frame;
     final LinearLayout row;
     private final Context context;
+    private boolean rounded;
 
     FrostedInputBox(Context context, View source, boolean dark) {
         this.context = context;
@@ -32,12 +33,32 @@ final class FrostedInputBox {
         applyTheme(dark, source);
     }
 
+    /** Rounded pill input with a solid surface, as used by the new-chat panel. */
+    void setRounded(boolean value) {
+        if (this.rounded == value) return;
+        this.rounded = value;
+        applyTheme(NativeTheme.isDark(context), null);
+    }
+
     void applyTheme(boolean dark, View source) {
+        if (this.rounded) {
+            GradientDrawable pill = NativeTheme.rounded(dark ? 0xFF1B1C21 : 0xFFFFFFFF,
+                NativeTheme.dp(context, 22.0f));
+            pill.setStroke(Math.max(1, NativeTheme.dp(context, 0.8f)),
+                dark ? 0x24FFFFFF : 0xFFE7E8ED);
+            this.frame.setBackground(pill);
+            this.frame.setClipToOutline(true);
+            this.frame.setElevation(0f);
+            this.frame.setForeground(null);
+            return;
+        }
         // Border only (no fill / blur layer); the drawer frosted backdrop shows through.
         GradientDrawable border = NativeTheme.rounded(0, NativeTheme.dp(context, RADIUS_DP));
         border.setStroke(Math.max(1, NativeTheme.dp(context, 0.8f)),
             NativeTheme.hairline(context, dark));
         this.frame.setBackground(border);
+        this.frame.setClipToOutline(false);
+        this.frame.setElevation(0f);
         this.frame.setForeground(null);
     }
 

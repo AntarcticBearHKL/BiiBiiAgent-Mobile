@@ -43,7 +43,17 @@ final class SearchView extends FrameLayout {
     private static final int MODE_RESULTS = 2;
 
     private static final String[] LANDING_LABELS = {"热搜", "搜索"};
+    private static final String[] HISTORY_ONLY_LABEL = {"搜索记录"};
+    private static final String PREF_SHOW_HOT = "search_show_hot";
     private static final String[] FILTER_KEYS = {"all", "video", "user"};
+
+    static boolean showHot(Context context) {
+        return NativeTheme.prefs(context).getBoolean(PREF_SHOW_HOT, true);
+    }
+
+    static void setShowHot(Context context, boolean show) {
+        NativeTheme.prefs(context).edit().putBoolean(PREF_SHOW_HOT, show).apply();
+    }
     private static final String[] FILTER_LABELS = {"全部", "视频", "用户"};
 
     interface OnOpen {
@@ -328,9 +338,10 @@ final class SearchView extends FrameLayout {
 
         applySearchChrome();
         updateClearState();
+        this.landingTab = showHot(this.context) ? 0 : 1;
         showLanding();
         this.hotLoading = false;
-        loadHot();
+        if (showHot(this.context)) loadHot();
 
         setOnApplyWindowInsetsListener(new OnApplyWindowInsetsListener() {
             @Override
@@ -437,7 +448,7 @@ final class SearchView extends FrameLayout {
         this.suggestionList.scrollToPosition(0);
         this.history.clear();
         this.history.addAll(SearchHistoryStore.load(this.context));
-        this.landingTab = 0;
+        this.landingTab = showHot(this.context) ? 0 : 1;
         showLanding();
     }
 
@@ -449,6 +460,7 @@ final class SearchView extends FrameLayout {
     }
 
     private void loadHot() {
+        if (!showHot(this.context)) return;
         if (this.hotLoaded) {
             if (this.mode == MODE_LANDING && this.landingTab == 0) renderLanding();
             return;
@@ -510,13 +522,18 @@ final class SearchView extends FrameLayout {
         this.list.setVisibility(GONE);
         this.suggestionList.setVisibility(VISIBLE);
         this.drawer.setVisibility(VISIBLE);
-        this.drawer.setTabs(LANDING_LABELS, this.landingTab);
+        if (showHot(this.context)) {
+            this.drawer.setTabs(LANDING_LABELS, this.landingTab);
+        } else {
+            this.drawer.setTabs(HISTORY_ONLY_LABEL, 0);
+        }
         renderLanding();
     }
 
     private void renderLanding() {
         if (this.mode != MODE_LANDING) return;
-        if (this.landingTab == 1) {
+        boolean hotEnabled = showHot(this.context);
+        if (this.landingTab == 1 || !hotEnabled) {
             this.history.clear();
             this.history.addAll(SearchHistoryStore.load(this.context));
             this.suggestionList.setAdapter(this.historyAdapter);
@@ -543,6 +560,12 @@ final class SearchView extends FrameLayout {
                 this.status.setVisibility(GONE);
             }
             if (this.hot.isEmpty() && !this.hotLoaded) loadHot();
+        }
+        // Keep the drawer aligned with the active landing mode even if the
+        // setting changed while the search page stayed alive.
+        if (this.landingTab == 0 && !hotEnabled) {
+            this.landingTab = 1;
+            renderLanding();
         }
     }
 
@@ -628,8 +651,10 @@ final class SearchView extends FrameLayout {
                 runSearch(term, this.activeFilter, 1, false);
             }
         } else if (this.mode == MODE_LANDING) {
-            if (index < 0 || index >= LANDING_LABELS.length) return;
-            this.landingTab = index;
+            boolean hotEnabled = showHot(this.context);
+            int tabCount = hotEnabled ? LANDING_LABELS.length : 1;
+            if (index < 0 || index >= tabCount) return;
+            this.landingTab = hotEnabled ? index : 1;
             this.drawer.setSelected(index, true);
             this.suggestionList.scrollToPosition(0);
             renderLanding();

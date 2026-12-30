@@ -61,7 +61,7 @@ final class HomeSearchGuideView extends FrameLayout {
         hp.topMargin = statusInset + dp(28);
         content.addView(header, hp);
 
-        TextView title = label("要开启左右滑动打开搜索吗？", 24f, NativeTheme.foreground(ctx), true);
+        TextView title = label("左右滑动打开搜索", 24f, NativeTheme.foreground(ctx), true);
         title.setGravity(Gravity.CENTER);
         header.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
@@ -142,6 +142,8 @@ final class HomeSearchGuideView extends FrameLayout {
                 toggle.toggle();
             }
         });
+        // Search edge swipe is a permanent gesture now; keep the preview, hide the old setting.
+        toggleRow.setVisibility(GONE);
 
         doneButton = label("知道了", 15f, 0xFFFFFFFF, true);
         doneButton.setGravity(Gravity.CENTER);
@@ -178,7 +180,7 @@ final class HomeSearchGuideView extends FrameLayout {
     private void updateSwipeState(boolean enabled) {
         if (edgePreview != null) edgePreview.setAlpha(enabled ? 1f : 0.32f);
         if (toggleHint != null) {
-            toggleHint.setText("开启后可能误触");
+            toggleHint.setText("从左右边缘向内滑动即可打开搜索");
             toggleHint.setTextColor(NativeTheme.secondary(getContext()));
         }
     }
