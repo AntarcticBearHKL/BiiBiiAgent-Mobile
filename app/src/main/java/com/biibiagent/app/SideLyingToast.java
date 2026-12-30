@@ -37,7 +37,8 @@ final class SideLyingToast {
         card.setClickable(false);
         card.setFocusable(false);
         card.setElevation(dp(context, 12.0f));
-        GradientDrawable background = NativeTheme.rounded(NativeTheme.isDark(context) ? -1811939328 : 1476395007, dp(context, 18.0f));
+        // Orientation-mode popup uses a solid surface instead of a translucent tint.
+        GradientDrawable background = NativeTheme.rounded(NativeTheme.drawerSheet(context), dp(context, 18.0f));
         card.setBackground(background);
         TextView title = new TextView(context);
         title.setText(PlaybackOrientation.label(context, mode));

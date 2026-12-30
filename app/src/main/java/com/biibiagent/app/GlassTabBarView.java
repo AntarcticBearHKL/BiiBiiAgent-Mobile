@@ -506,7 +506,7 @@ final class GlassTabBarView extends ChatDrawerOverlay {
                 return;
             }
             if (getMode() != MODE_HISTORY && getMode() != MODE_CHAT && getMode() != MODE_VIDEO
-                && getMode() != MODE_FAVORITES) {
+                && getMode() != MODE_FAVORITES && getMode() != MODE_REPLY) {
                 openHistory();
             }
         } else {

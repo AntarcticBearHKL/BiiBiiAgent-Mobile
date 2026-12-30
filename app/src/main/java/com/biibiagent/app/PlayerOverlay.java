@@ -1314,7 +1314,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     }
                 }
                 if (mode == ChatDrawerOverlay.MODE_HISTORY || mode == ChatDrawerOverlay.MODE_CHAT
-                    || mode == ChatDrawerOverlay.MODE_ASK || mode == ChatDrawerOverlay.MODE_VIDEO) {
+                    || mode == ChatDrawerOverlay.MODE_ASK || mode == ChatDrawerOverlay.MODE_VIDEO
+                    || mode == ChatDrawerOverlay.MODE_FAVORITES || mode == ChatDrawerOverlay.MODE_REPLY) {
                     hideControls();
                     hideArHint();
                     if ((mode == ChatDrawerOverlay.MODE_CHAT || mode == ChatDrawerOverlay.MODE_VIDEO)
@@ -4452,7 +4453,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void toggleDanmakuSettingsPanel() {
         if (this.danmakuPanelOpen) {
-            closeDanmakuSettingsPanel();
+            // Tapping the danmaku entry again only closes the panel; it must
+            // not reveal the progress bar behind it.
+            closeDanmakuSettingsPanel(false);
             return;
         }
         if (!this.landscapeStage && !this.portraitFullscreen) {
@@ -4565,7 +4568,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.bottomPanel.setTranslationY(NativeTheme.dp(getContext(), 18.0f));
         this.bottomPanel.animate().alpha(1.0f).translationY(0.0f)
                 .setDuration(180L).setInterpolator(DrawerMotion.easeOut()).start();
-        this.panelBlur.setVisibility(0);
+        // The bottom panel carries its own glass background; the separate
+        // backdrop layer is never shown with it (it would remain as a blank
+        // white toolbar-sized rectangle after controls auto-hide).
+        this.panelBlur.setVisibility(8);
         updateFullscreenButton();
         updateOrientationToggle();
         if (this.engine != null && this.engine.isPlaying() && !this.scrubbing) {
@@ -5345,6 +5351,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     public /* synthetic */ void lambda$hideControls$31() {
         if (!this.controlsVisible) {
             this.bottomPanel.setVisibility(8);
+            this.panelBlur.setVisibility(8);
             if (this.danmakuPanel != null) {
                 this.danmakuPanel.animate().cancel();
                 this.danmakuPanel.setVisibility(8);
@@ -6490,7 +6497,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.chatDrawer != null) {
             int drawerMode = this.chatDrawer.getMode();
             if (drawerMode == ChatDrawerOverlay.MODE_HISTORY || drawerMode == ChatDrawerOverlay.MODE_CHAT
-                || drawerMode == ChatDrawerOverlay.MODE_ASK || drawerMode == ChatDrawerOverlay.MODE_VIDEO) {
+                || drawerMode == ChatDrawerOverlay.MODE_ASK || drawerMode == ChatDrawerOverlay.MODE_VIDEO
+                || drawerMode == ChatDrawerOverlay.MODE_FAVORITES || drawerMode == ChatDrawerOverlay.MODE_REPLY) {
                 return false;
             }
             if (drawerMode == ChatDrawerOverlay.MODE_COLLAPSED && !this.portraitFullscreen && !this.landscapeStage

@@ -3,6 +3,7 @@ package com.biibiagent.app;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
@@ -25,6 +26,8 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -36,6 +39,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.view.OnApplyWindowInsetsListener;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -79,6 +85,7 @@ class ChatDrawerOverlay extends FrameLayout {
     static final int MODE_ASK = 3;
     static final int MODE_VIDEO = 4;
     static final int MODE_FAVORITES = 5;
+    static final int MODE_REPLY = 6;
 
     interface FavoritesSource {
         /** Called on a background thread. */
@@ -168,6 +175,9 @@ class ChatDrawerOverlay extends FrameLayout {
     private final LinearLayout askPanel;
     private final FrameLayout favoritesPanel;
     private VideoAiPanel videoPanel;
+    private ReplyComposerPanel replyPanel;
+    private int imeHeight;
+    private int savedSoftInputMode = -1;
     private View historyHeader;
     private View chatHeader;
     private View askHeader;
@@ -375,6 +385,7 @@ class ChatDrawerOverlay extends FrameLayout {
     private int mode = MODE_COLLAPSED;
     private boolean forcedDark = false;
     private GradientDrawable sheetBgDrawable;
+    private boolean sheetTopSquare;
     private View gripBarView;
     private final List<View> hairlines = new ArrayList<>();
     private final List<LinearLayout> shortcutItems = new ArrayList<>();
@@ -796,6 +807,39 @@ class ChatDrawerOverlay extends FrameLayout {
         });
         this.videoPanel.setVisibility(GONE);
         this.panelHost.addView(this.videoPanel, new FrameLayout.LayoutParams(-1, -1));
+
+        this.replyPanel = new ReplyComposerPanel(context, new ReplyComposerPanel.Listener() {
+            @Override
+            public void onHeightChanged() {
+                refreshReplyDrawerHeight();
+            }
+
+            @Override
+            public void onCloseRequested() {
+                closeDrawer();
+            }
+        });
+        this.replyPanel.setVisibility(GONE);
+        this.panelHost.addView(this.replyPanel, new FrameLayout.LayoutParams(-1, -1));
+
+        ViewCompat.setOnApplyWindowInsetsListener(this, new androidx.core.view.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsetsCompat onApplyWindowInsets(View v, WindowInsetsCompat insets) {
+                int ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                if (ime < dp(60f)) ime = 0;
+                if (ime != imeHeight) {
+                    imeHeight = ime;
+                    if (replyPanel != null) replyPanel.setKeyboardInset(ime);
+                    if (mode == MODE_REPLY) {
+                        applySheetBottomInset(MODE_REPLY);
+                        applySheetHeight(targetHeightFor(MODE_REPLY));
+                        sheet.setTranslationY(0f);
+                        if (ime > 0 && replyPanel != null) replyPanel.scrollInputIntoView();
+                    }
+                }
+                return insets;
+            }
+        });
 
         updateSheetHeightInstant(peekHeight());
     }
@@ -3140,6 +3184,74 @@ class ChatDrawerOverlay extends FrameLayout {
         updateAskStatus();
     }
 
+    /** Open the reply composer in the existing drawer, cross-fading over the peek/current panel. */
+    void openReply(String title, String hint, String initialText, String originalRaw,
+                   Map<String, String> emotes, ReplyComposerPanel.OnSubmit onSubmit) {
+        if (killed || replyPanel == null) return;
+        hideKeyboard();
+        Activity act = context instanceof Activity ? (Activity) context : null;
+        if (act != null && act.getWindow() != null) {
+            if (savedSoftInputMode < 0) {
+                savedSoftInputMode = act.getWindow().getAttributes().softInputMode;
+            }
+            act.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED);
+        }
+        imeHeight = 0;
+        replyPanel.setKeyboardInset(0);
+        replyPanel.bind(title, hint, initialText, 1000, originalRaw, emotes, onSubmit);
+        replyPanel.clearInputFocus();
+        replyPanel.setFocusableInTouchMode(true);
+        replyPanel.requestFocus();
+        setMode(MODE_REPLY, true);
+        ViewCompat.requestApplyInsets(this);
+    }
+
+    private void restoreReplySoftInputMode() {
+        if (savedSoftInputMode < 0) return;
+        Activity act = context instanceof Activity ? (Activity) context : null;
+        if (act != null && act.getWindow() != null) {
+            act.getWindow().setSoftInputMode(savedSoftInputMode);
+        }
+        savedSoftInputMode = -1;
+    }
+
+    private int replyHeight() {
+        int natural = replyPanel == null ? dp(220f) : replyPanel.naturalHeight();
+        int availableBottom = imeHeight > 0 ? 0 : navInset;
+        int total = dp(28f) + availableBottom + natural + Math.max(0, imeHeight);
+        return Math.max(dp(180f), Math.min(rootHeight(), total));
+    }
+
+    private void refreshReplyDrawerHeight() {
+        if (killed || mode != MODE_REPLY || replyPanel == null) return;
+        if (sheetAnimator != null) return;
+        int target = targetHeightFor(MODE_REPLY);
+        if (sheet.getVisibility() != VISIBLE) return;
+        if (Math.abs(sheetHeight() - target) <= 1) return;
+        ValueAnimator animator = ValueAnimator.ofInt(sheetHeight(), target);
+        animator.setDuration(190L);
+        animator.setInterpolator(DrawerMotion.easeOut());
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                applySheetHeight(((Integer) animation.getAnimatedValue()).intValue());
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (!killed && mode == MODE_REPLY) {
+                    applySheetHeight(replyHeight());
+                    sheet.setTranslationY(0f);
+                }
+            }
+        });
+        // Keep the opening/closing animator independent from content-height animation.
+        panelAnimator = animator;
+        animator.start();
+    }
+
     void closeDrawer() {
         if (peekDragPreview) {
             finishPeekDragPreview(true, 0f);
@@ -3158,7 +3270,7 @@ class ChatDrawerOverlay extends FrameLayout {
 
     private boolean isExpandedMode(int value) {
         return value == MODE_HISTORY || value == MODE_CHAT || value == MODE_ASK || value == MODE_VIDEO
-            || value == MODE_FAVORITES;
+            || value == MODE_FAVORITES || value == MODE_REPLY;
     }
 
     private int targetHeightFor(int value) {
@@ -3167,6 +3279,7 @@ class ChatDrawerOverlay extends FrameLayout {
         if (value == MODE_CHAT) return chatHeight();
         if (value == MODE_ASK) return askHeight();
         if (value == MODE_VIDEO) return videoHeight();
+        if (value == MODE_REPLY) return replyHeight();
         if (value == MODE_COLLAPSED) return peekHeight();
         return 0;
     }
@@ -3180,7 +3293,8 @@ class ChatDrawerOverlay extends FrameLayout {
     /** Video AI panel runs edge-to-edge; its own scrolling content keeps the nav-bar clearance. */
     private void applySheetBottomInset(int value) {
         if (sheetContent == null) return;
-        int bottom = value == MODE_VIDEO ? 0 : navInset;
+        int bottom = value == MODE_VIDEO ? 0
+            : (value == MODE_REPLY && imeHeight > 0 ? 0 : navInset);
         if (sheetContent.getPaddingBottom() != bottom) {
             sheetContent.setPadding(0, 0, 0, bottom);
         }
@@ -3201,6 +3315,7 @@ class ChatDrawerOverlay extends FrameLayout {
         askPanel.setVisibility(value == MODE_ASK ? VISIBLE : GONE);
         if (videoPanel != null) videoPanel.setVisibility(value == MODE_VIDEO ? VISIBLE : GONE);
         favoritesPanel.setVisibility(value == MODE_FAVORITES ? VISIBLE : GONE);
+        if (replyPanel != null) replyPanel.setVisibility(value == MODE_REPLY ? VISIBLE : GONE);
         if (panelHost != null) {
             panelHost.setVisibility(isExpandedMode(value) ? VISIBLE : GONE);
             panelHost.setAlpha(1f);
@@ -3214,6 +3329,7 @@ class ChatDrawerOverlay extends FrameLayout {
         if (value == MODE_ASK) return askPanel;
         if (value == MODE_VIDEO) return videoPanel;
         if (value == MODE_FAVORITES) return favoritesPanel;
+        if (value == MODE_REPLY) return replyPanel;
         return null;
     }
 
@@ -3229,6 +3345,10 @@ class ChatDrawerOverlay extends FrameLayout {
         if (videoPanel != null) {
             videoPanel.setAlpha(1f);
             videoPanel.setTranslationY(0f);
+        }
+        if (replyPanel != null) {
+            replyPanel.setAlpha(1f);
+            replyPanel.setTranslationY(0f);
         }
         if (panelHost != null) {
             panelHost.setAlpha(1f);
@@ -3280,6 +3400,7 @@ class ChatDrawerOverlay extends FrameLayout {
         askPanel.setVisibility(askPanel == next || askPanel == old ? VISIBLE : GONE);
         if (videoPanel != null) videoPanel.setVisibility(videoPanel == next || videoPanel == old ? VISIBLE : GONE);
         favoritesPanel.setVisibility(favoritesPanel == next || favoritesPanel == old ? VISIBLE : GONE);
+        if (replyPanel != null) replyPanel.setVisibility(replyPanel == next || replyPanel == old ? VISIBLE : GONE);
         if (panelHost != null) {
             panelHost.setVisibility(VISIBLE);
             panelHost.setAlpha(1f);
@@ -3461,9 +3582,17 @@ class ChatDrawerOverlay extends FrameLayout {
         abortPeekDragPreview();
         if (nextMode == MODE_COLLAPSED && (!peekAllowedByHost || peekHidden)) nextMode = MODE_HIDDEN;
         int previous = mode;
+        final boolean fromReply = previous == MODE_REPLY && nextMode != MODE_REPLY;
         cancelPanelAnimator();
         cancelPeekSwap();
         mode = nextMode;
+        if (nextMode != MODE_REPLY) {
+            restoreReplySoftInputMode();
+            if (imeHeight != 0) {
+                imeHeight = 0;
+                if (replyPanel != null) replyPanel.setKeyboardInset(0);
+            }
+        }
         if (nextMode == MODE_HISTORY) {
             ensureHistoryContentVisibleForMode();
         }
@@ -3490,6 +3619,7 @@ class ChatDrawerOverlay extends FrameLayout {
             scrim.setVisibility(expanded ? VISIBLE : GONE);
             updateShadowForSheet();
             setBlurPausedForDrawer(expanded);
+            if (fromReply && replyPanel != null) replyPanel.unbind();
         } else if (nextMode == MODE_HIDDEN) {
             // Fullscreen video: slide the expanded sheet completely away.
             applyModePanels(previous);
@@ -3514,6 +3644,7 @@ class ChatDrawerOverlay extends FrameLayout {
                     scrim.setAlpha(0f);
                     scrim.setVisibility(GONE);
                     updateShadowForSheet();
+                    if (fromReply && replyPanel != null) replyPanel.unbind();
                 }
             });
         } else if (nextMode == MODE_COLLAPSED && previous != MODE_HIDDEN && previous != MODE_COLLAPSED) {
@@ -3594,6 +3725,7 @@ class ChatDrawerOverlay extends FrameLayout {
                     scrim.setAlpha(0f);
                     scrim.setVisibility(GONE);
                     updateShadowForSheet();
+                    if (fromReply && replyPanel != null) replyPanel.unbind();
                 }
             });
             sheetAnimator = animator;
@@ -3622,6 +3754,7 @@ class ChatDrawerOverlay extends FrameLayout {
                 updateShadowForSheet();
                 setBlurPausedForDrawer(false);
             }
+            if (fromReply && replyPanel != null) replyPanel.unbind();
         } else {
             // Opening or switching expanded modes: lay out the new panel at its full height,
             // start it translated below so the sheet slides up cleanly from the previous height.
@@ -3650,6 +3783,7 @@ class ChatDrawerOverlay extends FrameLayout {
                     sheet.setTranslationY(0f);
                     sheet.setAlpha(1f);
                     updateShadowForSheet();
+                    if (fromReply && replyPanel != null) replyPanel.unbind();
                 }
             });
         }
@@ -3680,6 +3814,7 @@ class ChatDrawerOverlay extends FrameLayout {
             main.removeCallbacks(phaseRunnable);
         }
         if (nextMode != MODE_VIDEO && videoPanel != null) videoPanel.unbind();
+        if (nextMode != MODE_REPLY && replyPanel != null) replyPanel.clearInputFocus();
         if (host != null) host.onDrawerModeChanged(nextMode);
     }
 
@@ -3719,7 +3854,30 @@ class ChatDrawerOverlay extends FrameLayout {
                 sheet.post(sheetRelayoutRunnable);
             }
         }
+        updateSheetTopCorners(bounded);
         updateShadowForSheet();
+    }
+
+    /**
+     * Half-screen player special case: once the expanded drawer's top edge
+     * reaches the straight bottom edge of the video, temporarily square off
+     * its top corners. All other drawer states keep the 28dp top radius.
+     */
+    private void updateSheetTopCorners(int visibleHeight) {
+        if (sheetBgDrawable == null) return;
+        int root = Math.max(1, rootHeight());
+        int videoBottom = host == null ? 0 : host.currentVideoBottom();
+        boolean square = false;
+        if (isExpandedMode(mode) && videoBottom > dp(1f) && videoBottom < root - dp(1f)) {
+            int sheetTop = root - visibleHeight;
+            square = Math.abs(sheetTop - videoBottom) <= Math.max(2, Math.round(dp(1.5f)));
+        }
+        if (square == sheetTopSquare) return;
+        sheetTopSquare = square;
+        float radius = NativeTheme.dp(context, 28f);
+        float top = square ? 0f : radius;
+        sheetBgDrawable.setCornerRadii(new float[]{top, top, top, top, 0f, 0f, 0f, 0f});
+        sheet.invalidateOutline();
     }
 
     private void updateShadowForSheet() {
@@ -3744,6 +3902,7 @@ class ChatDrawerOverlay extends FrameLayout {
             else if (mode == MODE_CHAT) applySheetHeight(chatHeight());
             else if (mode == MODE_ASK) applySheetHeight(askHeight());
             else if (mode == MODE_VIDEO) applySheetHeight(videoHeight());
+            else if (mode == MODE_REPLY) applySheetHeight(replyHeight());
         }
         if (System.currentTimeMillis() <= restoreViewportUntilMs) {
             post(new Runnable() {
