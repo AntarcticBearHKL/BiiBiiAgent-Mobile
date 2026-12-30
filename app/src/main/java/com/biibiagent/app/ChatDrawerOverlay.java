@@ -306,6 +306,7 @@ class ChatDrawerOverlay extends FrameLayout {
     private OpenState suppressedOpenState;
     private boolean sheetRelayoutPosted;
     private boolean suppressChatAutoScroll;
+    private boolean chatAutoFollow = true;
     private int restoredChatScrollY;
     private long restoreViewportUntilMs;
     private final Runnable sheetRelayoutRunnable = new Runnable() {
@@ -694,6 +695,19 @@ class ChatDrawerOverlay extends FrameLayout {
         this.askInput.setSingleLine(true);
         this.askInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
         this.askInput.setPadding(0, 0, 0, 0);
+        this.askInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override // android.widget.TextView.OnEditorActionListener
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || isHardwareEnter(event)) {
+                    String q = askInput.getText() == null ? "" : askInput.getText().toString().trim();
+                    if (!q.isEmpty()) submitAsk(q);
+                    return true;
+                }
+                return false;
+            }
+        });
         askInputRow.addView(this.askInput, new LinearLayout.LayoutParams(0, dp(42), 1f));
         this.askSend = new TextView(context);
         this.askSend.setText("↑");
@@ -1338,7 +1352,8 @@ class ChatDrawerOverlay extends FrameLayout {
             @Override
             public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-                    || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                    || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    || isHardwareEnter(event)) {
                     submitNewQuestion(historyNewInput.getText() == null ? "" : historyNewInput.getText().toString());
                     return true;
                 }
@@ -1498,6 +1513,7 @@ class ChatDrawerOverlay extends FrameLayout {
         dbMetaSig = "";
         pollHasResult = false;
         suppressChatAutoScroll = false;
+        chatAutoFollow = true;
         resetChatPanelForOpen();
         chatSub.setText("直接输入消息开始新对话");
         if (chatStack != null && chatStack.getChildCount() > 0 && chatStack.getChildAt(0) instanceof TextView) {
@@ -1856,6 +1872,16 @@ class ChatDrawerOverlay extends FrameLayout {
         this.chatScroll.setVerticalScrollBarEnabled(false);
         this.chatScroll.setFillViewport(true);
         this.chatScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
+        this.chatScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override // android.view.View.OnScrollChangeListener
+            public void onScrollChange(View view, int scrollX, int scrollYValue, int oldScrollX, int oldScrollY) {
+                if (!chatScroll.canScrollVertically(1)) {
+                    chatAutoFollow = true;
+                } else if (scrollYValue < oldScrollY) {
+                    chatAutoFollow = false;
+                }
+            }
+        });
         this.chatStack = new LinearLayout(context);
         this.chatStack.setOrientation(LinearLayout.VERTICAL);
         this.chatStack.setPadding(dp(16), dp(10), dp(16), dp(12));
@@ -1895,6 +1921,18 @@ class ChatDrawerOverlay extends FrameLayout {
         this.chatInput.setSingleLine(true);
         this.chatInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
         this.chatInput.setPadding(0, 0, 0, 0);
+        this.chatInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override // android.widget.TextView.OnEditorActionListener
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || isHardwareEnter(event)) {
+                    sendChatMessage();
+                    return true;
+                }
+                return false;
+            }
+        });
         inputWrap.addView(this.chatInput, new LinearLayout.LayoutParams(0, -1, 1f));
         this.chatSend = new TextView(context);
         this.chatSend.setText("↑");
@@ -2885,6 +2923,7 @@ class ChatDrawerOverlay extends FrameLayout {
         pendingNewChatId = "";
         pollInFlight = false;
         suppressChatAutoScroll = true;
+        chatAutoFollow = false;
         restoredChatScrollY = Math.max(0, state.chatScrollY);
         restoreViewportUntilMs = System.currentTimeMillis() + 900L;
         setModeRestoring(MODE_CHAT);
@@ -3340,6 +3379,7 @@ class ChatDrawerOverlay extends FrameLayout {
     private void resetChatPanelForOpen() {
         chatRenderPending = false;
         suppressChatAutoScroll = false;
+        chatAutoFollow = true;
         chatRowViews.clear();
         chatRowSignatures.clear();
         chatExpanded.clear();
@@ -4710,6 +4750,7 @@ class ChatDrawerOverlay extends FrameLayout {
         }
         engine.selectChat(chatId);
         suppressChatAutoScroll = false;
+        chatAutoFollow = true;
         pendingNewChatId = "";
         desiredChatId = chatId;
         dbChatId = "";
@@ -5007,7 +5048,7 @@ class ChatDrawerOverlay extends FrameLayout {
                 public void run() {
                     if (killed || mode != MODE_CHAT) return;
                     if (restoreY >= 0) chatScroll.scrollTo(0, restoreY);
-                    else chatScroll.fullScroll(View.FOCUS_DOWN);
+                    else if (chatAutoFollow) chatScroll.fullScroll(View.FOCUS_DOWN);
                 }
             });
         }
@@ -5847,11 +5888,21 @@ class ChatDrawerOverlay extends FrameLayout {
         return "ready".equals(phase) && !engine.sidebar().isLoopActive(bvid);
     }
 
+    private static boolean isHardwareEnter(android.view.KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        return (code == android.view.KeyEvent.KEYCODE_ENTER
+                || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
+                && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+    }
+
     private void sendChatMessage() {
         if (engine == null) engine = lazyEngine();
         if (engine == null) return;
         String text = chatInput.getText() == null ? "" : chatInput.getText().toString().trim();
         if (text.isEmpty()) return;
+        chatAutoFollow = true;
+        suppressChatAutoScroll = false;
         chatInput.setText("");
         hideKeyboard();
         try {

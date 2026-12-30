@@ -88,7 +88,7 @@ final class ProgressWheelView extends View {
         boolean light = !NativeTheme.isDark(context);
         double total2 = Math.max(0.0d, progressWheelView2.durationSeconds);
         double centerTime = Math.max(0.0d, Math.min(total2, progressWheelView2.progress * total2));
-        int accent = light ? -16752712 : -12671233;
+        int accent = NativeTheme.TAB_PINK;
         int dim2 = light ? -10526872 : -962946398;
         int faint = light ? -8882046 : -1936024926;
         int aim = light ? -3784646 : -36762;

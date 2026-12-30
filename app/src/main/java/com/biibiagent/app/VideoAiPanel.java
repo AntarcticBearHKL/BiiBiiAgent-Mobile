@@ -462,6 +462,45 @@ final class VideoAiPanel extends LinearLayout {
             main.postDelayed(this, TIMELINE_HIGHLIGHT_MS);
         }
     };
+    private final Runnable timelineScrollToCurrentRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (killed || !bound || tab != TAB_TIMELINE || showConversation) return;
+            if (timelineScroll == null || timelineItems == null || timelineContent == null) return;
+            int viewport = timelineScroll.getHeight();
+            if (viewport > 0 && timelineContent.getPaddingBottom() < viewport) {
+                timelineContent.setPadding(timelineContent.getPaddingLeft(), timelineContent.getPaddingTop(),
+                    timelineContent.getPaddingRight(), viewport);
+                timelineScroll.postOnAnimation(this);
+                return;
+            }
+            double pos = callbacks == null ? -1.0 : callbacks.currentPlaybackSeconds();
+            TimelineRowView active = null;
+            TimelineRowView last = null;
+            int count = timelineItems.getChildCount();
+            for (int i = 0; i < count; i += 1) {
+                View child = timelineItems.getChildAt(i);
+                if (!(child instanceof TimelineRowView)) continue;
+                TimelineRowView row = (TimelineRowView) child;
+                last = row;
+                if (row.currentEnd <= row.currentStart) continue;
+                if (pos >= 0.0 && pos >= row.currentStart - 0.02 && pos < row.currentEnd - 0.001) {
+                    active = row;
+                    break;
+                }
+            }
+            if (active == null && last != null && pos >= 0.0
+                    && pos >= last.currentStart - 0.02 && pos <= last.currentEnd + 0.5) {
+                active = last;
+            }
+            if (active == null) {
+                timelineScroll.scrollTo(0, 0);
+                return;
+            }
+            int targetY = timelineItems.getTop() + active.getTop() - timelineScroll.getPaddingTop();
+            timelineScroll.scrollTo(0, Math.max(0, targetY));
+        }
+    };
     private final Set<String> convExpandedKeys = new HashSet<>();
 
     private final Runnable pollRunnable = new Runnable() {
@@ -816,7 +855,12 @@ final class VideoAiPanel extends LinearLayout {
         this.askInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                boolean hardwareEnter = event != null
+                        && (event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                            || event.getKeyCode() == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
+                        && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE
+                        || hardwareEnter) {
                     sendAskFromInput();
                     return true;
                 }
@@ -1501,10 +1545,20 @@ final class VideoAiPanel extends LinearLayout {
         animator.start();
     }
 
+    private void scrollTimelineToCurrent() {
+        if (timelineScroll == null || killed) return;
+        timelineScroll.removeCallbacks(timelineScrollToCurrentRunnable);
+        timelineScroll.postOnAnimation(timelineScrollToCurrentRunnable);
+    }
+
     private void postRestoreScroll() {
         final int targetTab = tab;
         final ScrollView scroll = scrollViews[targetTab];
         if (scroll == null) return;
+        if (targetTab == TAB_TIMELINE) {
+            scrollTimelineToCurrent();
+            return;
+        }
         scroll.post(new Runnable() {
             @Override
             public void run() {
@@ -2245,7 +2299,7 @@ final class VideoAiPanel extends LinearLayout {
             currentEnd = item.end;
             if (item.isAd) {
                 SpannableStringBuilder title = new SpannableStringBuilder(item.title);
-                title.append(" ");
+                title.append("\u2002 ");
                 Drawable badge = buildAdBadge();
                 title.setSpan(new ImageSpan(badge, ImageSpan.ALIGN_CENTER),
                     title.length() - 1, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

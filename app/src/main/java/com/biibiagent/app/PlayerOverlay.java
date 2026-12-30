@@ -25,6 +25,7 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Log;
@@ -223,6 +224,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private long lastScrubSeekAt;
     private String lastAdSkipKey = "";
     private long lastAdSkipAtMs = 0L;
+    private boolean adSkipTriggered;
+    private boolean adSkipPromptShowing;
+    private AlertDialog adSkipDialog;
     private boolean restoreDrawerOnClose;
     private String adSegmentsBvid = "";
     private long adSegmentsCheckedAtMs = 0L;
@@ -281,9 +285,11 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private float portraitStageTarget;
     private Runnable backdropResumeRunnable;
     private final ImageView poster;
+    private boolean entryPaused;
     private boolean profilePaused;
     private boolean profileWasPlaying;
     private boolean progressSaved;
+    private long lastLoadedUiAt;
     private final Choreographer.FrameCallback progressTicker;
     private boolean progressTicking;
     private float pullProgress;
@@ -468,6 +474,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.quickBarVisible = false;
         this.danmakuOn = true;
         this.loopOn = false;
+        this.entryPaused = !PlaybackSettings.autoPlay(context);
         this.profilePaused = false;
         this.profileWasPlaying = false;
         this.tutorialPaused = false;
@@ -625,7 +632,11 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.videoStage.addView(this.poster, new FrameLayout.LayoutParams(-1, -1));
         if (this.handedOff) {
             this.engine.adoptAsPlayer();
-            this.engine.play();
+            if (this.entryPaused) {
+                this.engine.pause();
+            } else {
+                this.engine.play();
+            }
             if (handoffReady) {
                 if (this.firstFrameRendered) {
                     this.poster.setVisibility(8);
@@ -1535,18 +1546,18 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
      * tagged is_ad=true as soon as playback reaches it.
      */
     private void maybeSkipAdSegment(long positionMs, boolean playing) {
-        if (!playing || this.scrubbing || this.closing || this.destroyed) return;
+        if (!playing || this.scrubbing || this.closing || this.destroyed || this.adSkipTriggered) return;
         if (this.item == null || this.item.bvid == null || this.item.bvid.isEmpty()) return;
-        if (!PlaybackSettings.skipAd(getContext())) return;
+        if (PlaybackSettings.adSkipMode(getContext()) == PlaybackSettings.AD_SKIP_OFF) return;
         refreshAdSegments(this.item.bvid, false);
         trySkipAdAt(positionMs);
     }
 
     /** Called on the main thread when the video's AI bundle is (re)published. */
     private void onAdBundleChanged() {
-        if (this.destroyed || this.closing || this.scrubbing) return;
+        if (this.destroyed || this.closing || this.scrubbing || this.adSkipTriggered) return;
         if (this.item == null || this.item.bvid == null || this.item.bvid.isEmpty()) return;
-        if (!PlaybackSettings.skipAd(getContext())) return;
+        if (PlaybackSettings.adSkipMode(getContext()) == PlaybackSettings.AD_SKIP_OFF) return;
         refreshAdSegments(this.item.bvid, true);
         if (this.adSegments.isEmpty()) return;
         long positionMs;
@@ -1662,29 +1673,90 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private boolean trySkipAdAt(long positionMs) {
+        if (this.adSkipTriggered) return false;
         long now = System.currentTimeMillis();
         for (int i = 0; i < this.adSegments.size(); i += 1) {
             long[] segment = this.adSegments.get(i);
             long startMs = segment[0];
             long endMs = segment[1];
             if (positionMs < startMs || positionMs >= endMs - 200L) continue;
-            String key = this.adSegmentsBvid + ":" + startMs + ":" + endMs;
-            if (key.equals(this.lastAdSkipKey) && now - this.lastAdSkipAtMs < 800L) return false;
-            this.lastAdSkipKey = key;
+            int mode = PlaybackSettings.adSkipMode(getContext());
+            if (mode == PlaybackSettings.AD_SKIP_OFF) return false;
+            this.adSkipTriggered = true;
+            this.lastAdSkipKey = this.adSegmentsBvid + ":" + startMs + ":" + endMs;
             this.lastAdSkipAtMs = now;
-            showAdSkipNotice(startMs, endMs);
-            long target = endMs;
-            if (this.durationMs > 0L) target = Math.min(target, this.durationMs);
-            this.engine.seekTo(target);
-            this.danmaku.seekTo(target);
-            if (this.durationMs > 0L) {
-                this.wheel.setProgress(target, this.durationMs);
-                this.grid.setProgress(target, this.durationMs);
+            if (mode == PlaybackSettings.AD_SKIP_ASK) {
+                this.adSkipPromptShowing = true;
+                showAdSkipPrompt(startMs, endMs);
+            } else {
+                performAdSkip(startMs, endMs);
             }
-            this.lastRenderedProgress = -1L;
             return true;
         }
         return false;
+    }
+
+    private void performAdSkip(long startMs, long endMs) {
+        if (this.destroyed || this.closing) return;
+        showAdSkipNotice(startMs, endMs);
+        long target = endMs;
+        if (this.durationMs > 0L) target = Math.min(target, this.durationMs);
+        this.engine.seekTo(target);
+        this.danmaku.seekTo(target);
+        if (this.durationMs > 0L) {
+            this.wheel.setProgress(target, this.durationMs);
+            this.grid.setProgress(target, this.durationMs);
+        }
+        this.lastRenderedProgress = -1L;
+    }
+
+    private void showAdSkipPrompt(final long startMs, final long endMs) {
+        if (this.destroyed || this.closing) {
+            this.adSkipPromptShowing = false;
+            return;
+        }
+        dismissAdSkipDialog();
+        AlertDialog dialog = new AlertDialog.Builder(getContext())
+                .setTitle("检测到广告片段")
+                .setMessage("是否跳过 " + adClock(startMs) + "–" + adClock(endMs) + " 的广告内容？")
+                .setPositiveButton("跳过广告", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        PlayerOverlay.this.adSkipPromptShowing = false;
+                        PlayerOverlay.this.adSkipDialog = null;
+                        PlayerOverlay.this.performAdSkip(startMs, endMs);
+                    }
+                })
+                .setNegativeButton("继续观看", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        PlayerOverlay.this.adSkipPromptShowing = false;
+                        PlayerOverlay.this.adSkipDialog = null;
+                    }
+                })
+                .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(android.content.DialogInterface d) {
+                        PlayerOverlay.this.adSkipPromptShowing = false;
+                        PlayerOverlay.this.adSkipDialog = null;
+                    }
+                })
+                .create();
+        this.adSkipDialog = dialog;
+        this.adSkipPromptShowing = true;
+        dialog.show();
+    }
+
+    private void dismissAdSkipDialog() {
+        AlertDialog dialog = this.adSkipDialog;
+        this.adSkipDialog = null;
+        this.adSkipPromptShowing = false;
+        if (dialog != null) {
+            try {
+                if (dialog.isShowing()) dialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static String adClock(long ms) {
@@ -1715,6 +1787,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.grid.setProgress(target, this.durationMs);
         }
         if (!this.engine.isPlaying()) {
+            this.entryPaused = false;
             this.engine.play();
             updatePlayState(true);
         }
@@ -2867,7 +2940,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         // Include a still-loading first video so it cannot start playing behind
         // the tutorial when its media source finishes preparing.
         this.tutorialWasPlaying = this.engine.isPlaying() || this.engine.isWantPlay()
-            || (!this.profilePaused && !this.mediaRequested && !this.errorMode);
+            || (!this.profilePaused && !this.entryPaused && !this.mediaRequested && !this.errorMode);
         this.engine.pause();
     }
 
@@ -3051,6 +3124,12 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             return;
         }
         long position2 = Math.min(position, duration);
+        long now = SystemClock.elapsedRealtime();
+        if (this.lastLoadedUiAt == 0L || now - this.lastLoadedUiAt >= 200L) {
+            this.lastLoadedUiAt = now;
+            this.grid.setLoadedRanges(MediaProxy.get(getContext()).loadedRanges(
+                    this.engine.currentVideoUrl(), this.engine.currentAudioUrl()));
+        }
         if (position2 == this.lastRenderedProgress) {
             return;
         }
@@ -3175,7 +3254,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         Log.i("BiiBiiAgentStart", "start cid=" + this.item.cid + " at=" + startMs + " started=" + this.started);
         this.mediaRequested = true;
-        this.engine.load(url, backup, audio, audioBackup, !this.profilePaused && !this.tutorialPaused, false, this.loopOn, startMs, value);
+        this.engine.load(url, backup, audio, audioBackup, !this.entryPaused && !this.profilePaused && !this.tutorialPaused, false, this.loopOn, startMs, value);
         if (this.detailView != null) {
             this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
         }
@@ -3715,6 +3794,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.engine.isPlaying()) {
             this.engine.pause();
         } else {
+            this.entryPaused = false;
             this.engine.play();
         }
         updatePlayState(this.engine.isPlaying());
@@ -5960,7 +6040,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         // Treat a still-loading video as "wants to play" so it does not start
         // in the background behind the profile page and resumes on return.
         this.profileWasPlaying = this.engine.isPlaying() || this.engine.isWantPlay()
-            || (!this.tutorialPaused && !this.mediaRequested && !this.errorMode);
+            || (!this.tutorialPaused && !this.entryPaused && !this.mediaRequested && !this.errorMode);
         this.engine.pause();
     }
 
@@ -6309,6 +6389,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         cancelBackdropResume();
         clearTutorialPause();
         cancelLongPressSpeed();
+        dismissAdSkipDialog();
         Haptics.tap(this);
         this.closing = true;
         this.arAskHalfScreenPending = false;
@@ -6495,7 +6576,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.loadingPill.setAlpha(0.0f);
         this.danmakuLogPanel.setVisibility(8);
         this.dim.setAlpha(0.0f);
-        this.engine.play();
+        if (!this.entryPaused) {
+            this.engine.play();
+        }
         ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
         float remainingHeight = Math.abs(finalHeight - startHeight) / Math.max(1, finalHeight);
         animator.setDuration(Math.max(150, Math.round((300.0f * remainingHeight) + 150.0f)));
@@ -6582,6 +6665,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             return;
         }
         Diagnostics.log("Player", "destroy bvid=" + (this.item == null ? "?" : this.item.bvid));
+        dismissAdSkipDialog();
         notifyAnalysisVideoClosed();
         releaseSharedDrawer(false);
         Log.i("BiiBiiAgentBack", "destroy start");
@@ -6623,6 +6707,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         Log.i("BiiBiiAgentBack", "destroy danmaku done");
         PlaybackSession.detach(this.engine.player());
         if (!this.handedBack) {
+            String cleanupVideo = this.engine.currentVideoUrl();
+            String cleanupAudio = this.engine.currentAudioUrl();
+            MediaProxy.get(getContext()).discardSession(cleanupVideo, cleanupAudio);
             Log.i("BiiBiiAgentBack", "destroy engine.release start");
             this.engine.release();
             Log.i("BiiBiiAgentBack", "destroy engine.release done");

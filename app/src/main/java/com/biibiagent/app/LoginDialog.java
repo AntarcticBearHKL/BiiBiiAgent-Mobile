@@ -58,13 +58,14 @@ final class LoginDialog {
         this.dialog.setCancelable(!mandatory);
         this.dialog.setCanceledOnTouchOutside(false);
         if (this.dialog.getWindow() != null) {
-            this.dialog.getWindow().setBackgroundDrawable(new ColorDrawable(NativeTheme.background(context)));
+            this.dialog.getWindow().setBackgroundDrawable(new ColorDrawable(0xFFFFFFFF));
             this.dialog.getWindow().setStatusBarColor(0);
-            this.dialog.getWindow().setNavigationBarColor(NativeTheme.background(context));
+            this.dialog.getWindow().setNavigationBarColor(0xFFFFFFFF);
         }
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(1);
-        linearLayout.setBackgroundColor(NativeTheme.background(context));
+        // Login is a permanently light surface; never inherit the app/system dark palette here.
+        linearLayout.setBackgroundColor(0xFFFFFFFF);
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(0);
         header.setGravity(16);
@@ -74,7 +75,7 @@ final class LoginDialog {
         header.addView(leftSpacer, new LinearLayout.LayoutParams(NativeTheme.dp(context, 40.0f), NativeTheme.dp(context, 40.0f)));
         TextView title = new TextView(context);
         title.setText("登录 B 站");
-        title.setTextColor(NativeTheme.foreground(context));
+        title.setTextColor(0xFF000000);
         title.setTextSize(2, 16.0f);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(17);
@@ -86,7 +87,7 @@ final class LoginDialog {
         } else {
             TextView close = new TextView(context);
             close.setText("×");
-            close.setTextColor(NativeTheme.secondary(context));
+            close.setTextColor(NativeTheme.secondary(context, false));
             close.setTextSize(2, 24.0f);
             close.setTypeface(NativeTheme.bodyTypeface());
             close.setGravity(17);
@@ -100,12 +101,13 @@ final class LoginDialog {
             header.addView(close, new LinearLayout.LayoutParams(NativeTheme.dp(context, 40.0f), NativeTheme.dp(context, 40.0f)));
         }
         View line = new View(context);
-        line.setBackgroundColor(NativeTheme.hairline(context));
+        line.setBackgroundColor(NativeTheme.hairline(context, false));
         linearLayout.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, NativeTheme.dp(context, 0.5f))));
         this.webView = new WebView(context);
-        this.webView.setBackgroundColor(NativeTheme.background(context));
+        this.webView.setBackgroundColor(0xFFFFFFFF);
         this.webView.setVisibility(View.INVISIBLE);
         WebSettings settings = this.webView.getSettings();
+        LoginWebTheme.configure(settings);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -121,7 +123,14 @@ final class LoginDialog {
         this.webView.setWebViewClient(new WebViewClient() {
         final LoginDialog f$0 = LoginDialog.this; // from class: com.biibiagent.app.LoginDialog.1
             @Override // android.webkit.WebViewClient
+            public void onPageCommitVisible(WebView view, String url) {
+                LoginWebTheme.apply(view);
+                super.onPageCommitVisible(view, url);
+            }
+
+            @Override // android.webkit.WebViewClient
             public void onPageFinished(WebView view, String url) {
+                LoginWebTheme.apply(view);
                 view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.v-nav-bar-wrapper{display:none!important}.v-nav-bar__placeholder{height:0!important}.login-content{padding-top:8px!important}';document.head.appendChild(s);})();", null);
                 LoginDialog.this.checkCookies();
                 // Give the captcha preflight a beat so the first 获取验证码 tap works.

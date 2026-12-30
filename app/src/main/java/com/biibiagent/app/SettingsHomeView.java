@@ -70,6 +70,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     private final int[] sectionEnds = new int[9];
     private View appearanceRow;
     private TextView orientationValue;
+    private TextView adSkipValue;
     private final String[] themeLabels;
     private TextView themeValue;
     private final String[] themeValues;
@@ -237,6 +238,12 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                 this.f$0.showQualityDrawer();
             }
         });
+        addToggle("进入视频自动播放", PlaybackSettings.autoPlay(this.context), new SettingsToggle.OnCheckedChangeListener() {
+            @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener
+            public void onCheckedChanged(SettingsToggle button, boolean checked) {
+                PlaybackSettings.setAutoPlay(SettingsHomeView.this.context, checked);
+            }
+        });
         addToggle("小窗播放", PlaybackSettings.pip(this.context), new SettingsToggle.OnCheckedChangeListener() {
             @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener
             public void onCheckedChanged(SettingsToggle button, boolean checked) {
@@ -264,10 +271,10 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                 PlaybackSettings.setSearchSwipe(SettingsHomeView.this.context, checked);
             }
         });
-        addToggle("自动跳过广告分段", PlaybackSettings.skipAd(this.context), new SettingsToggle.OnCheckedChangeListener() {
-            @Override // com.biibiagent.app.SettingsToggle.OnCheckedChangeListener
-            public void onCheckedChanged(SettingsToggle button, boolean checked) {
-                PlaybackSettings.setSkipAd(SettingsHomeView.this.context, checked);
+        this.adSkipValue = addNavigation("广告跳过", adSkipLabel(), new Runnable() {
+            @Override // java.lang.Runnable
+            public final void run() {
+                SettingsHomeView.this.showAdSkipDrawer();
             }
         });
         addSection("音效");
@@ -1273,6 +1280,26 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         view.setMaxLines(1);
         view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
+    }
+
+    private String adSkipLabel() {
+        int mode = PlaybackSettings.adSkipMode(this.context);
+        if (mode == PlaybackSettings.AD_SKIP_AUTO) return "自动跳过";
+        if (mode == PlaybackSettings.AD_SKIP_ASK) return "弹窗询问";
+        return "关闭";
+    }
+
+    private void showAdSkipDrawer() {
+        final String[] labels = {"关闭", "弹窗询问", "自动跳过"};
+        showDrawer(labels, PlaybackSettings.adSkipMode(this.context), new Picker() {
+            @Override // com.biibiagent.app.SettingsHomeView.Picker
+            public void onPick(int index) {
+                PlaybackSettings.setAdSkipMode(SettingsHomeView.this.context, index);
+                if (SettingsHomeView.this.adSkipValue != null) {
+                    SettingsHomeView.this.adSkipValue.setText(labels[index]);
+                }
+            }
+        });
     }
 
     private void showOrientationDrawer() {

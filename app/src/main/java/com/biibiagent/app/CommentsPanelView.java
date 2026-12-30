@@ -37,6 +37,7 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.util.Log;
@@ -1313,7 +1314,7 @@ final class CommentsPanelView extends FrameLayout {
             for (int i = 0; i < shown; i++) {
                 target.add(Row.reply(state.items.get(i), root.rpid));
             }
-            if (state.hasMore || state.loading || state.exhausted) {
+            if (state.hasMore || state.loading) {
                 target.add(Row.more(root));
             }
         }
@@ -3277,57 +3278,14 @@ final class CommentsPanelView extends FrameLayout {
 
         private CharSequence buildExpandedMessage(CharSequence source, int width) {
             if (source == null) source = "";
-            int color = NativeTheme.TAB_PINK;
-            if (width <= 0) {
-                SpannableStringBuilder out = new SpannableStringBuilder(source);
-                int start = out.length();
-                out.append("  收起全文");
-                styleAction(out, start + 2, out.length(), color);
-                this.linkStart = start + 2;
-                this.linkEnd = out.length();
-                return out;
-            }
-            SpannableStringBuilder prefix = new SpannableStringBuilder(source);
-            SpannableStringBuilder suffix = new SpannableStringBuilder("收起全文");
-            styleAction(suffix, 0, suffix.length(), color);
-            float suffixW = measureTextWidth(suffix);
-            float minGap = NativeTheme.dp(getContext(), 10f);
-            Layout layout = buildMessageLayout(prefix, width);
-            int lines = layout == null ? 0 : layout.getLineCount();
-            float lastW = lines > 0 ? layout.getLineWidth(lines - 1) : 0f;
-            float slack = width - lastW - suffixW;
-            if (slack >= minGap) {
-                float useSlack = slack;
-                for (int tries = 0; tries < 4; tries += 1) {
-                    SpannableStringBuilder cand = buildWithSpacer(prefix, suffix, useSlack);
-                    Layout check = buildMessageLayout(cand, width);
-                    if (check != null && check.getLineCount() == lines) {
-                        this.linkStart = prefix.length() + 1;
-                        this.linkEnd = cand.length();
-                        return cand;
-                    }
-                    useSlack -= Math.max(1f, width * 0.002f);
-                }
-            }
-            // Not enough room on the last text line: place the collapse action on
-            // a new line, flush right.
-            SpannableStringBuilder out = new SpannableStringBuilder(prefix);
-            out.append("\n");
-            int spacerStart = out.length();
-            out.append("\u200B");
-            float lineSlack = Math.max(0f, width - suffixW - 1f);
-            out.setSpan(new WidthSpan(lineSlack), spacerStart, spacerStart + 1,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            int linkStartIndex = out.length();
-            out.append(suffix);
-            this.linkStart = linkStartIndex;
-            this.linkEnd = out.length();
-            return out;
+            this.linkStart = -1;
+            this.linkEnd = -1;
+            return source;
         }
 
         private CharSequence buildCollapsedMessage(CharSequence source, int width) {
             if (source == null) source = "";
-            int color = NativeTheme.TAB_PINK;
+            int color = NativeTheme.secondary(getContext());
             SpannableStringBuilder suffix = new SpannableStringBuilder("展开全文");
             styleAction(suffix, 0, suffix.length(), color);
             float suffixW = measureTextWidth(suffix);
@@ -3353,7 +3311,7 @@ final class CommentsPanelView extends FrameLayout {
                 int lines = pl == null ? 0 : pl.getLineCount();
                 if (lines >= 2) {
                     float lastW = pl.getLineWidth(lines - 1);
-                    float slack = width - lastW - suffixW;
+                    float slack = width - lastW - suffixW - NativeTheme.dp(getContext(), 2f);
                     if (slack >= minGap - 0.5f) {
                         float useSlack = slack;
                         for (int tries = 0; tries < 4; tries += 1) {
@@ -3401,13 +3359,17 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         private void styleAction(SpannableStringBuilder text, int start, int end, int color) {
-            // Keep the exact same font/weight/size as the comment body; only tint the action.
             text.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new RelativeSizeSpan(14f / 15f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
         private float measureTextWidth(CharSequence text) {
             TextPaint paint = new TextPaint(this.message.getPaint());
-            return Layout.getDesiredWidth(text, paint);
+            Layout measured = StaticLayout.Builder.obtain(text, 0, text.length(), paint, 1000000)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(this.message.getIncludeFontPadding())
+                .build();
+            return measured.getLineCount() > 0 ? measured.getLineWidth(0) : 0f;
         }
 
         private Layout buildMessageLayout(CharSequence text, int width) {
@@ -3482,19 +3444,10 @@ final class CommentsPanelView extends FrameLayout {
                 this.linkDown = false;
                 if (isMessageLinkHit(event.getX(), event.getY())) {
                     CommentItem item = this.boundItem;
-                    if (item != null) {
-                        boolean wasExpanded = item.textExpanded;
-                        if (item.textExpanded) {
-                            item.textExpanded = false;
-                            item.textCollapsed = true;
-                        } else if (item.textCollapsed) {
-                            item.textExpanded = true;
-                            item.textCollapsed = false;
-                        }
+                    if (item != null && !item.textExpanded && item.textCollapsed) {
+                        item.textExpanded = true;
+                        item.textCollapsed = false;
                         renderMessage(item);
-                        if (wasExpanded && this.onCollapseReplies != null) {
-                            this.onCollapseReplies.run();
-                        }
                     }
                 }
                 return true;

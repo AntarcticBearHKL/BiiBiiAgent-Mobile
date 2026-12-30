@@ -13,6 +13,7 @@ final class GridProgressView extends View {
     private OnScrub onScrub;
     private final Paint paint;
     private double progress;
+    private float[] loadedRanges = new float[0];
     private final RectF rect;
     private float startY;
 
@@ -39,6 +40,32 @@ final class GridProgressView extends View {
         invalidate();
     }
 
+    void setLoadedRanges(float[] ranges) {
+        float[] next = ranges == null ? new float[0] : ranges;
+        if (this.loadedRanges.length == next.length) {
+            boolean same = true;
+            for (int i = 0; i < next.length; i++) {
+                if (this.loadedRanges[i] != next[i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return;
+        }
+        this.loadedRanges = next;
+        invalidate();
+    }
+
+    private boolean isLoaded(float fraction) {
+        float[] ranges = this.loadedRanges;
+        for (int i = 0; i + 1 < ranges.length; i += 2) {
+            if (fraction >= ranges[i] && fraction <= ranges[i + 1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override // android.view.View
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), NativeTheme.dp(getContext(), 18.0f));
@@ -61,13 +88,16 @@ final class GridProgressView extends View {
         float y = (getHeight() - cellHeight) / 2.0f;
         float fraction = (float) Math.max(0.0d, Math.min(1.0d, gridProgressView.progress));
         int filled = (int) Math.ceil(((double) (36 * fraction)) - 1.0E-6d);
-        int played = light ? -13665034 : -11229185;
+        int played = NativeTheme.TAB_PINK;
+        int loaded = light ? 0x59FB7299 : 0x66FB7299;
         int empty = light ? 520093696 : 620756991;
         int index = 0;
         while (index < 36) {
             float left = index * (cellWidth + gap);
             gridProgressView.rect.set(left, y, left + cellWidth, y + cellHeight);
-            gridProgressView.paint.setColor(index < filled ? played : empty);
+            float center = (index + 0.5f) / 36.0f;
+            int color = index < filled ? played : (gridProgressView.isLoaded(center) ? loaded : empty);
+            gridProgressView.paint.setColor(color);
             canvas.drawRoundRect(gridProgressView.rect, NativeTheme.dp(getContext(), 2.0f), NativeTheme.dp(getContext(), 2.0f), gridProgressView.paint);
             index++;
             gridProgressView = this;

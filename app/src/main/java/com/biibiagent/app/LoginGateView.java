@@ -59,13 +59,14 @@ final class LoginGateView extends FrameLayout {
         super(context);
         this.api = api;
         this.onLogin = onLogin;
-        setBackgroundColor(NativeTheme.background(context));
+        setBackgroundColor(0xFFFFFFFF);
         setClickable(true);
         setFocusable(true);
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setBackgroundColor(NativeTheme.background(context));
+        // Login is a permanently light surface; never inherit the app/system dark palette here.
+        column.setBackgroundColor(0xFFFFFFFF);
         column.setPadding(0, 0, 0, navigationBar(context));
         addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
@@ -78,7 +79,7 @@ final class LoginGateView extends FrameLayout {
 
         TextView title = new TextView(context);
         title.setText("登录 B 站");
-        title.setTextColor(NativeTheme.foreground(context));
+        title.setTextColor(0xFF000000);
         title.setTextSize(2, 16.0f);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(Gravity.CENTER);
@@ -88,7 +89,7 @@ final class LoginGateView extends FrameLayout {
         header.addView(title, titleParams);
 
         View line = new View(context);
-        line.setBackgroundColor(NativeTheme.hairline(context));
+        line.setBackgroundColor(NativeTheme.hairline(context, false));
         column.addView(line, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 0.5f))));
 
@@ -97,9 +98,10 @@ final class LoginGateView extends FrameLayout {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
 
         this.webView = new WebView(context);
-        this.webView.setBackgroundColor(NativeTheme.background(context));
+        this.webView.setBackgroundColor(0xFFFFFFFF);
         this.webView.setVisibility(INVISIBLE);
         WebSettings settings = this.webView.getSettings();
+        LoginWebTheme.configure(settings);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -114,10 +116,17 @@ final class LoginGateView extends FrameLayout {
         this.webView.setWebChromeClient(new WebChromeClient());
         this.webView.setWebViewClient(new WebViewClient() {
             @Override // android.webkit.WebViewClient
+            public void onPageCommitVisible(WebView view, String url) {
+                LoginWebTheme.apply(view);
+                super.onPageCommitVisible(view, url);
+            }
+
+            @Override // android.webkit.WebViewClient
             public void onPageFinished(WebView view, String url) {
                 if (LoginGateView.this.destroyed) {
                     return;
                 }
+                LoginWebTheme.apply(view);
                 view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.v-nav-bar-wrapper{display:none!important}.v-nav-bar__placeholder{height:0!important}.login-content{padding-top:8px!important}';document.head.appendChild(s);})();", null);
                 LoginGateView.this.checkCookies();
                 // Let the passport page finish its captcha preflight before it
@@ -163,8 +172,8 @@ final class LoginGateView extends FrameLayout {
         webHost.addView(this.errorLabel, errorParams);
 
         if (getWindowToken() == null) {
-            // Keep the surface opaque while the WebView paints its first frame.
-            setBackgroundColor(NativeTheme.background(context));
+            // Keep the surface opaque white while the WebView paints its first frame.
+            setBackgroundColor(0xFFFFFFFF);
         }
     }
 

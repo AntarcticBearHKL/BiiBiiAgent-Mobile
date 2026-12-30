@@ -248,7 +248,7 @@ final class ImmersiveFeedView extends FrameLayout {
         this.items.addAll(next);
         if (reset) {
             this.token++;
-            this.userPaused = false;
+            this.userPaused = !PlaybackSettings.autoPlay(getContext());
             this.autoAdvancePending = false;
             this.autoAdvanceGeneration++;
             if (this.engine != null) {
@@ -649,7 +649,8 @@ final class ImmersiveFeedView extends FrameLayout {
         this.currentIndex = index;
         this.autoAdvancePending = false;
         this.autoAdvanceGeneration++;
-        this.userPaused = false;
+        final boolean autoPlay = PlaybackSettings.autoPlay(getContext());
+        this.userPaused = !autoPlay;
         this.token++;
         this.activeReady = false;
         final int requestToken = this.token;
@@ -663,7 +664,7 @@ final class ImmersiveFeedView extends FrameLayout {
             final ImmersivePageView page = (ImmersivePageView) child;
             final VideoItem item = this.items.get(index);
             Log.i("BiiBiiAgentStart", "feed start index=" + index + " bvid=" + item.bvid + " cid=" + item.cid + " duration=" + item.duration);
-            page.setPaused(false);
+            page.setPaused(!autoPlay);
             page.showLoading();
             page.prepareActions();
             String key = prefetchKey(item);
@@ -781,7 +782,8 @@ final class ImmersiveFeedView extends FrameLayout {
             return;
         }
         this.suspended = false;
-        this.userPaused = false;
+        final boolean autoPlay = PlaybackSettings.autoPlay(getContext());
+        this.userPaused = !autoPlay;
         this.engine = handoff.engine;
         VideoItem item = this.items.get(this.currentIndex);
         this.currentCid = handoff.cid > 0 ? handoff.cid : item.cid;
@@ -817,10 +819,15 @@ final class ImmersiveFeedView extends FrameLayout {
         page.mediaHost().addView(this.danmaku, new FrameLayout.LayoutParams(-1, -1));
         this.danmaku.bringToFront();
         loadFeedDanmaku(item, this.currentCid);
-        this.danmaku.setPlaying(true, this.engine.player().getCurrentPosition());
-        this.engine.play();
+        if (autoPlay) {
+            this.danmaku.setPlaying(true, this.engine.player().getCurrentPosition());
+            this.engine.play();
+        } else {
+            this.engine.pause();
+            this.danmaku.setPlaying(false, this.engine.player().getCurrentPosition());
+        }
         page.hideLoading();
-        page.setPaused(false);
+        page.setPaused(!autoPlay);
         page.prepareActions();
         this.lastProgressSaveAt = System.currentTimeMillis();
     }
@@ -886,7 +893,8 @@ final class ImmersiveFeedView extends FrameLayout {
             page.hideLoading();
             return;
         }
-        this.userPaused = false;
+        final boolean autoPlay = PlaybackSettings.autoPlay(getContext());
+        this.userPaused = !autoPlay;
         String url = value.optString("url", "");
         String backup = value.optString("backup", "");
         if (url.isEmpty()) {
@@ -943,12 +951,18 @@ final class ImmersiveFeedView extends FrameLayout {
         loadFeedDanmaku(item, this.currentCid);
         if (preloaded != null) {
             this.engine.activate();
-            this.engine.play();
+            if (autoPlay) {
+                this.engine.play();
+            } else {
+                this.engine.pause();
+            }
+            page.setPaused(!autoPlay);
             markActiveReady();
             revealPlayerAfter(this.engine, page, 160L);
             return;
         }
-        this.engine.load(url, backup, audio, audioBackup, true, false, false, resumeStartMs(item), value);
+        this.engine.load(url, backup, audio, audioBackup, autoPlay, false, false, resumeStartMs(item), value);
+        page.setPaused(!autoPlay);
         revealPlayerAfter(this.engine, page, 360L);
     }
 

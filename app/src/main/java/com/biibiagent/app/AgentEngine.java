@@ -1197,6 +1197,9 @@ final class AgentEngine {
                     JSONObject assistant = new JSONObject();
                     assistant.put("role", "assistant");
                     assistant.put("content", content);
+                    if (!reasoning.isEmpty()) {
+                        assistant.put("reasoning_content", reasoning);
+                    }
                     if (!asked.toolCalls.isEmpty()) {
                         JSONArray calls = new JSONArray();
                         for (AgentModels.ToolCall call : asked.toolCalls) {
