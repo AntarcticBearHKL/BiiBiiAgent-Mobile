@@ -467,12 +467,13 @@ final class VideoAiPanel extends LinearLayout {
         public void run() {
             if (killed || !bound || tab != TAB_TIMELINE || showConversation) return;
             if (timelineScroll == null || timelineItems == null || timelineContent == null) return;
-            int viewport = timelineScroll.getHeight();
-            if (viewport > 0 && timelineContent.getPaddingBottom() < viewport) {
+            // Never inflate the bottom padding to a full viewport just to force
+            // the current row to the top; that left a huge blank area after the
+            // analysis finished. Keep only the normal bottom clearance.
+            int baseBottom = dp(28) + navBarInset();
+            if (timelineContent.getPaddingBottom() != baseBottom) {
                 timelineContent.setPadding(timelineContent.getPaddingLeft(), timelineContent.getPaddingTop(),
-                    timelineContent.getPaddingRight(), viewport);
-                timelineScroll.postOnAnimation(this);
-                return;
+                    timelineContent.getPaddingRight(), baseBottom);
             }
             double pos = callbacks == null ? -1.0 : callbacks.currentPlaybackSeconds();
             TimelineRowView active = null;
@@ -2085,6 +2086,13 @@ final class VideoAiPanel extends LinearLayout {
             boolean isAd = SidebarAiService.clipIsAd(c);
             String sig = start + "|" + end + "|" + title + "|" + reason + "|ad=" + isAd;
             rows.add(new TimelineRowData(key, sig, start, end, title, reason, isAd));
+        }
+        if (timelineContent != null) {
+            int baseBottom = dp(28) + navBarInset();
+            if (timelineContent.getPaddingBottom() != baseBottom) {
+                timelineContent.setPadding(timelineContent.getPaddingLeft(), timelineContent.getPaddingTop(),
+                    timelineContent.getPaddingRight(), baseBottom);
+            }
         }
         timelineList.render(rows, animate, timelineBinder);
         boolean empty = rows.isEmpty();

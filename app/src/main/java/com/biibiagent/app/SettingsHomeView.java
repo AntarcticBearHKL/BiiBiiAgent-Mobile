@@ -37,6 +37,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import org.json.JSONObject;
 
@@ -60,7 +62,14 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         void settingsLogout();
 
         void settingsThemeChanged();
+
+        void settingsShowGuide(int guide);
     }
+
+    static final int GUIDE_SEARCH = 1;
+    static final int GUIDE_FRICTIONLESS = 2;
+    static final int GUIDE_EDGE_SWIPE = 3;
+    static final int GUIDE_LANDSCAPE_SWIPE = 4;
 
     private interface Picker {
         void onPick(int i);
@@ -251,13 +260,14 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                     FeedFilterSettings.setFilterWatched(this.context, checked);
                     this.host.settingsFeedFilterChanged();
                 });
-        addFrictionBlock();
+
+        addOneHandSection();
 
         addSectionLabel("播放");
         LinearLayout play = addGroup();
         this.orientationValue = addNavRow(play, R.drawable.ic_mock_orientation, "播放方向",
                 "自由模式自动旋转，弹窗模式先询问", PlaybackOrientation.label(this.context),
-                () -> showOrientationDrawer());
+                () -> showOrientationDrawer(), GUIDE_LANDSCAPE_SWIPE);
         this.qualityValue = addNavRow(play, R.drawable.ic_mock_quality, "默认画质", null,
                 qualityLabel(NativeTheme.quality(this.context)), () -> showQualityDrawer());
         this.defaultTabValue = addNavRow(play, R.drawable.ic_player_tab_detail, "默认标签页",
@@ -277,9 +287,6 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                     PlaybackSettings.setLockScreen(this.context, checked);
                     if (!checked) PlaybackSession.detach(null);
                 });
-        addSwitchRow(play, R.drawable.ic_mock_modeswipe, "滑动切换半屏 / 全屏", null,
-                PlaybackSettings.modeSwipe(this.context),
-                (view, checked) -> PlaybackSettings.setModeSwipe(this.context, checked));
 
         addSectionLabel("搜索");
         LinearLayout search = addGroup();
@@ -476,6 +483,11 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
     private TextView addNavRow(LinearLayout group, int iconRes, String title, String desc, String value,
                                Runnable action) {
+        return addNavRow(group, iconRes, title, desc, value, action, 0);
+    }
+
+    private TextView addNavRow(LinearLayout group, int iconRes, String title, String desc, String value,
+                               Runnable action, int introGuide) {
         LinearLayout row = buildRowShell(iconRes, title, desc);
         TextView valueView = null;
         if (value != null && !value.isEmpty()) {
@@ -487,6 +499,12 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
             vlp.leftMargin = dp(8);
             row.addView(valueView, vlp);
+        }
+        if (introGuide > 0) {
+            TextView intro = createIntroButton(introGuide);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-2, -2);
+            ilp.leftMargin = dp(6);
+            row.addView(intro, ilp);
         }
         ImageView chev = chevronView();
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(14), dp(14));
@@ -500,6 +518,24 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         });
         addRowToGroup(group, row, true);
         return valueView;
+    }
+
+    private TextView createIntroButton(int guide) {
+        TextView intro = text("介绍", 11.5f, this.text2);
+        intro.setTypeface(NativeTheme.titleTypeface());
+        intro.setLetterSpacing(0.02f);
+        intro.setGravity(Gravity.CENTER);
+        intro.setIncludeFontPadding(false);
+        intro.setPadding(dp(10), dp(5), dp(10), dp(5));
+        intro.setBackground(strokeBg(this.surface, dp(999), this.line));
+        intro.setClickable(true);
+        intro.setFocusable(true);
+        intro.setOnClickListener(view -> {
+            if (!intro.isEnabled()) return;
+            Haptics.tap(view);
+            this.host.settingsShowGuide(guide);
+        });
+        return intro;
     }
 
     private SettingsFlatSwitch addSwitchRow(LinearLayout group, int iconRes, String title, String desc,
@@ -548,24 +584,49 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         addRowToGroup(group, row, true);
     }
 
-    private void addFrictionBlock() {
-        LinearLayout group = new LinearLayout(this.context);
-        group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(strokeBg(this.surface, dp(18), this.line));
-        group.setClipToOutline(true);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
-        glp.topMargin = 0;
-        glp.bottomMargin = dp(22);
-        this.list.addView(group, glp);
+    private void addOneHandSection() {
+        addSectionLabel("单手模式");
+        LinearLayout group = addGroup();
+        final List<LinearLayout> subRows = new ArrayList<>();
+        final List<SettingsFlatSwitch> subSwitches = new ArrayList<>();
+        final List<TextView> introButtons = new ArrayList<>();
 
-        LinearLayout row = buildRowShell(R.drawable.ic_mock_friction, "无摩擦模式", "首页自动滚动，减少手动操作");
-        SettingsFlatSwitch sw = new SettingsFlatSwitch(this.context, FrictionlessSettings.enabled(this.context));
-        row.addView(sw, new LinearLayout.LayoutParams(dp(46), dp(28)));
-        row.setClickable(true);
-        row.setFocusable(true);
-        addRowToGroup(group, row, true);
+        LinearLayout masterRow = buildRowShell(R.drawable.ic_mock_modeswipe, "单手模式",
+                "开启后可使用以下单手操作");
+        final SettingsFlatSwitch masterSw = new SettingsFlatSwitch(this.context,
+                PlaybackSettings.oneHandMode(this.context));
+        masterRow.addView(masterSw, new LinearLayout.LayoutParams(dp(46), dp(28)));
+        masterRow.setClickable(true);
+        masterRow.setFocusable(true);
+        masterRow.setOnClickListener(view -> {
+            Haptics.tap(view);
+            masterSw.toggle();
+        });
+        addRowToGroup(group, masterRow, true);
 
-        SettingsFlatSlider slider = new SettingsFlatSlider(this.context, this.textColor, this.text2, this.track, this.lineStrong);
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_mock_modeswipe,
+                "滑动切换半屏 / 全屏", "竖屏视频界面左右、上下滑动切换",
+                PlaybackSettings.modeSwipeRaw(this.context),
+                (view, checked) -> PlaybackSettings.setModeSwipe(this.context, checked),
+                GUIDE_EDGE_SWIPE);
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_nav_search,
+                "首页滑动打开搜索", "首页左右边缘向内滑动打开搜索",
+                PlaybackSettings.searchSwipeRaw(this.context),
+                (view, checked) -> PlaybackSettings.setSearchSwipe(this.context, checked),
+                GUIDE_SEARCH);
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_player_tab_detail,
+                "底部滑动切换标签", "半屏视频下方区域左右滑动切换标签",
+                PlaybackSettings.bottomTabSwipeRaw(this.context),
+                (view, checked) -> PlaybackSettings.setBottomTabSwipe(this.context, checked),
+                0);
+        final SettingsFlatSwitch frictionSw = addOneHandSwitchRow(group, subRows, subSwitches, introButtons,
+                R.drawable.ic_mock_friction, "无摩擦模式", "首页自动滚动，减少手动操作",
+                FrictionlessSettings.rawEnabled(this.context),
+                (view, checked) -> FrictionlessSettings.setEnabled(this.context, checked),
+                GUIDE_FRICTIONLESS);
+
+        final SettingsFlatSlider slider = new SettingsFlatSlider(this.context, this.textColor, this.text2,
+                this.track, this.lineStrong);
         slider.configure("滚动速度", speedLabel(FrictionlessSettings.multiplier(this.context)),
                 speedFraction(FrictionlessSettings.multiplier(this.context)));
         slider.setOnValueChangedListener(value -> {
@@ -573,27 +634,74 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
             FrictionlessSettings.setMultiplier(this.context, speed);
             slider.setValueText(speedLabel(speed));
         });
-        sw.setOnCheckedChangeListener((view, checked) -> {
-            FrictionlessSettings.setEnabled(this.context, checked);
-            syncFrictionSlider(slider, checked);
+        final LinearLayout sliderRow = addSliderToGroup(group, slider, 45, 14, true);
+
+        final Runnable sync = new Runnable() {
+            @Override
+            public void run() {
+                boolean enabled = masterSw.isChecked();
+                for (LinearLayout row : subRows) {
+                    row.setEnabled(enabled);
+                    row.setClickable(enabled);
+                    row.setFocusable(enabled);
+                    row.setAlpha(enabled ? 1f : 0.38f);
+                }
+                for (SettingsFlatSwitch sw : subSwitches) {
+                    sw.setEnabled(enabled);
+                }
+                for (TextView intro : introButtons) {
+                    intro.setEnabled(enabled);
+                    intro.setClickable(enabled);
+                    intro.setFocusable(enabled);
+                }
+                boolean speedOn = enabled && frictionSw.isChecked();
+                slider.setEnabled(speedOn);
+                slider.setAlpha(1f);
+                sliderRow.setEnabled(speedOn);
+                sliderRow.setAlpha(speedOn ? 1f : 0.38f);
+            }
+        };
+        masterSw.setOnCheckedChangeListener((view, checked) -> {
+            PlaybackSettings.setOneHandMode(this.context, checked);
+            sync.run();
         });
-        syncFrictionSlider(slider, sw.isChecked());
-        addSliderToGroup(group, slider, 45, 14, true);
+        frictionSw.setOnCheckedChangeListener((view, checked) -> {
+            FrictionlessSettings.setEnabled(this.context, checked);
+            sync.run();
+        });
+        sync.run();
+    }
 
-        // Put the compound body directly under the friction row, matching the flat compound card.
-        int rowIndex = group.indexOfChild(row);
-        if (rowIndex >= 0) {
-            // The slider is already appended in order; keep the divider left margin aligned with text.
+    private SettingsFlatSwitch addOneHandSwitchRow(LinearLayout group, List<LinearLayout> rows,
+                                                   List<SettingsFlatSwitch> switches, List<TextView> introButtons,
+                                                   int iconRes, String title, String desc, boolean checked,
+                                                   SettingsFlatSwitch.OnCheckedChangeListener listener, int introGuide) {
+        LinearLayout row = buildRowShell(iconRes, title, desc);
+        if (introGuide > 0) {
+            TextView intro = createIntroButton(introGuide);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-2, -2);
+            ilp.rightMargin = dp(8);
+            row.addView(intro, ilp);
+            introButtons.add(intro);
         }
+        final SettingsFlatSwitch sw = new SettingsFlatSwitch(this.context, checked);
+        sw.setOnCheckedChangeListener(listener);
+        row.addView(sw, new LinearLayout.LayoutParams(dp(46), dp(28)));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(view -> {
+            if (!sw.isEnabled()) return;
+            Haptics.tap(view);
+            sw.toggle();
+        });
+        rows.add(row);
+        switches.add(sw);
+        addRowToGroup(group, row, true);
+        return sw;
     }
 
-    private void syncFrictionSlider(SettingsFlatSlider slider, boolean enabled) {
-        slider.setEnabled(enabled);
-        slider.setAlpha(enabled ? 1f : 0.38f);
-    }
-
-    private void addSliderToGroup(LinearLayout group, SettingsFlatSlider slider, int leftMarginDp, int rightMarginDp,
-                                  boolean withDivider) {
+    private LinearLayout addSliderToGroup(LinearLayout group, SettingsFlatSlider slider, int leftMarginDp,
+                                          int rightMarginDp, boolean withDivider) {
         if (withDivider && group.getChildCount() > 0) {
             View divider = new View(this.context);
             divider.setBackgroundColor(this.line);
@@ -606,6 +714,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         holder.setPadding(dp(leftMarginDp), dp(10), dp(rightMarginDp), dp(10));
         holder.addView(slider, new LinearLayout.LayoutParams(-1, -2));
         group.addView(holder, new LinearLayout.LayoutParams(-1, -2));
+        return holder;
     }
 
     private void addAudioSection() {

@@ -42,6 +42,7 @@ final class SettingsFlatSwitch extends View {
     }
 
     void toggle() {
+        if (!isEnabled()) return;
         this.checked = !this.checked;
         invalidate();
         if (this.listener != null) this.listener.onCheckedChanged(this, this.checked);
@@ -71,6 +72,7 @@ final class SettingsFlatSwitch extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (!isEnabled()) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_UP) {
             performClick();
@@ -81,6 +83,7 @@ final class SettingsFlatSwitch extends View {
 
     @Override
     public boolean performClick() {
+        if (!isEnabled()) return false;
         toggle();
         return super.performClick();
     }

@@ -97,6 +97,7 @@ final class PageTourView extends FrameLayout {
     private TextView bubbleCounter;
     private TextView bubbleTitle;
     private TextView bubbleDetail;
+    private TextView bubblePill;
     private TextView bubblePrimary;
     private SwipeHintView swipeHint;
 
@@ -210,30 +211,43 @@ final class PageTourView extends FrameLayout {
         bubble.setOrientation(LinearLayout.VERTICAL);
         if (gestureMode) {
             bubble.setGravity(Gravity.CENTER_HORIZONTAL);
-            bubble.setPadding(dp(20), dp(18), dp(20), dp(20));
+            bubble.setPadding(dp(22), dp(18), dp(22), dp(18));
         } else {
             bubble.setPadding(dp(16), dp(14), dp(16), dp(14));
         }
-        GradientDrawable bg = NativeTheme.rounded(NativeTheme.card(context), dp(22));
+        GradientDrawable bg = NativeTheme.rounded(NativeTheme.card(context), dp(gestureMode ? 26 : 22));
         bg.setStroke(Math.max(1, dp(0.8f)), NativeTheme.hairline(context));
         bubble.setBackground(bg);
-        bubble.setElevation(dp(12));
+        bubble.setElevation(dp(gestureMode ? 14 : 12));
 
         if (gestureMode) {
+            bubblePill = label("上滑展开", 11f, NativeTheme.TAB_PINK, true);
+            bubblePill.setTypeface(NativeTheme.titleTypeface());
+            bubblePill.setLetterSpacing(0.06f);
+            bubblePill.setGravity(Gravity.CENTER);
+            bubblePill.setPadding(dp(12), dp(5), dp(12), dp(5));
+            bubblePill.setBackground(NativeTheme.rounded(
+                NativeTheme.isDark(context) ? 0x33FB7299 : 0xFFFFE8EF, dp(999)));
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(-2, -2);
+            pillLp.gravity = Gravity.CENTER_HORIZONTAL;
+            pillLp.bottomMargin = dp(10);
+            bubble.addView(bubblePill, pillLp);
+
             bubbleTitle = label("", 19f, NativeTheme.foreground(context), true);
             bubbleTitle.setGravity(Gravity.CENTER);
+            bubbleTitle.setLineSpacing(dp(1.5f), 1.15f);
             bubble.addView(bubbleTitle, new LinearLayout.LayoutParams(-1, -2));
 
-            bubbleDetail = label("", 13.5f, NativeTheme.secondary(context), false);
+            bubbleDetail = label("", 13f, NativeTheme.secondary(context), false);
             bubbleDetail.setGravity(Gravity.CENTER);
-            bubbleDetail.setLineSpacing(dp(2f), 1.2f);
+            bubbleDetail.setLineSpacing(dp(2.2f), 1.25f);
             LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
-            detailParams.topMargin = dp(6);
+            detailParams.topMargin = dp(7);
             bubble.addView(bubbleDetail, detailParams);
 
             swipeHint = new SwipeHintView(context);
-            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(38));
-            hp.topMargin = dp(6);
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(46));
+            hp.topMargin = dp(10);
             bubble.addView(swipeHint, hp);
         } else {
             LinearLayout top = new LinearLayout(context);
@@ -484,7 +498,7 @@ final class PageTourView extends FrameLayout {
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
         int margin = dp(16);
-        int bw = Math.min(width - dp(32), dp(gestureMode ? 264 : 356));
+        int bw = Math.min(width - dp(32), dp(gestureMode ? 286 : 356));
         if (bw <= 0) return;
         bubble.measure(
             MeasureSpec.makeMeasureSpec(bw, MeasureSpec.EXACTLY),
@@ -894,8 +908,8 @@ final class PageTourView extends FrameLayout {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeWidth(dp(2.4f));
-            paint.setColor(NativeTheme.navBlue(c));
+            paint.setStrokeWidth(dp(2.6f));
+            paint.setColor(NativeTheme.TAB_PINK);
         }
 
         @Override
@@ -905,14 +919,19 @@ final class PageTourView extends FrameLayout {
             float h = getHeight();
             if (w <= 0 || h <= 0) return;
             float cx = w / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x16FB7299);
+            RectF pill = new RectF(cx - dp(22), dp(3), cx + dp(22), h - dp(3));
+            canvas.drawRoundRect(pill, dp(19), dp(19), paint);
+            paint.setStyle(Paint.Style.STROKE);
             float half = dp(12);
-            float rise = h - dp(6);
+            float rise = h - dp(10);
             for (int i = 0; i < 3; i += 1) {
                 float phase = ((i / 3f) + hintPhase) % 1f;
                 float alpha = (float) Math.sin(phase * Math.PI);
                 alpha = Math.max(0f, Math.min(1f, alpha));
                 if (alpha <= 0.02f) continue;
-                float y = h - dp(2) - phase * rise;
+                float y = h - dp(6) - phase * rise;
                 arrow.reset();
                 arrow.moveTo(cx - half, y + dp(5));
                 arrow.lineTo(cx, y);

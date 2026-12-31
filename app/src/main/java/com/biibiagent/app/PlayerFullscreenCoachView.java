@@ -57,6 +57,7 @@ final class PlayerFullscreenCoachView extends View {
     private final RectF rect = new RectF();
     private final RectF cardRect = new RectF();
     private final RectF closeRect = new RectF();
+    private final RectF prevRect = new RectF();
     private final RectF ringRect = new RectF();
     private final Path ringPath = new Path();
     private final Path ringPartialPath = new Path();
@@ -65,6 +66,7 @@ final class PlayerFullscreenCoachView extends View {
     private final float[] ringTan = new float[2];
     private boolean dismissed;
     private boolean closePressed;
+    private boolean prevPressed;
     private ValueAnimator animator;
     private float animPhase;
 
@@ -128,14 +130,23 @@ final class PlayerFullscreenCoachView extends View {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             closePressed = closeRect.contains(event.getX(), event.getY());
+            prevPressed = !prevRect.isEmpty() && prevRect.contains(event.getX(), event.getY());
             invalidate();
             return true;
         }
         if (action == MotionEvent.ACTION_UP) {
-            boolean hit = closePressed && closeRect.contains(event.getX(), event.getY());
+            boolean hitNext = closePressed && closeRect.contains(event.getX(), event.getY());
+            boolean hitPrev = prevPressed && !prevRect.isEmpty() && prevRect.contains(event.getX(), event.getY());
             closePressed = false;
+            prevPressed = false;
             invalidate();
-            if (hit) {
+            if (hitPrev) {
+                Haptics.tap(this);
+                if (phase == PHASE_HALF_CONTROLS && halfStep > 0) {
+                    halfStep -= 1;
+                    invalidate();
+                }
+            } else if (hitNext) {
                 Haptics.tap(this);
                 if (phase == PHASE_HALF_CONTROLS && halfStep < HALF_CONTROL_STEPS.length - 1) {
                     halfStep += 1;
@@ -148,6 +159,7 @@ final class PlayerFullscreenCoachView extends View {
         }
         if (action == MotionEvent.ACTION_CANCEL) {
             closePressed = false;
+            prevPressed = false;
             invalidate();
         }
         return true;
@@ -304,6 +316,25 @@ final class PlayerFullscreenCoachView extends View {
         float btnW = dp(96f);
         float btnRight = cardRect.right - padH;
         closeRect.set(btnRight - btnW, footerTop, btnRight, footerTop + footerH);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setTypeface(NativeTheme.titleTypeface());
+        textPaint.setTextSize(sp(13.5f));
+        Paint.FontMetrics btnFm = textPaint.getFontMetrics();
+        float btnBaseline = closeRect.centerY() - (btnFm.ascent + btnFm.descent) / 2f;
+
+        if (step > 0) {
+            float prevW = dp(80f);
+            float gap = dp(8f);
+            prevRect.set(closeRect.left - gap - prevW, footerTop, closeRect.left - gap, footerTop + footerH);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(prevPressed ? 0xFFE5E7EB : 0xFFF3F4F6);
+            canvas.drawRoundRect(prevRect, dp(18f), dp(18f), paint);
+            textPaint.setColor(0xFF4B5563);
+            canvas.drawText("上一步", prevRect.centerX(), btnBaseline, textPaint);
+        } else {
+            prevRect.setEmpty();
+        }
+
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(closePressed ? BUTTON_PRESSED : BUTTON_COLOR);
         canvas.drawRoundRect(closeRect, dp(18f), dp(18f), paint);
@@ -311,8 +342,6 @@ final class PlayerFullscreenCoachView extends View {
         textPaint.setTypeface(NativeTheme.titleTypeface());
         textPaint.setTextSize(sp(13.5f));
         textPaint.setColor(0xFFFFFFFF);
-        Paint.FontMetrics btnFm = textPaint.getFontMetrics();
-        float btnBaseline = closeRect.centerY() - (btnFm.ascent + btnFm.descent) / 2f;
         canvas.drawText(step < HALF_CONTROL_STEPS.length - 1 ? "下一步" : "我知道了",
             closeRect.centerX(), btnBaseline, textPaint);
     }

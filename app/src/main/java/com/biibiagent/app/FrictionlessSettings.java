@@ -13,8 +13,12 @@ final class FrictionlessSettings {
     private FrictionlessSettings() {
     }
 
-    static boolean enabled(Context context) {
+    static boolean rawEnabled(Context context) {
         return NativeTheme.prefs(context).getBoolean(ENABLED, false);
+    }
+
+    static boolean enabled(Context context) {
+        return PlaybackSettings.oneHandMode(context) && rawEnabled(context);
     }
 
     static void setEnabled(Context context, boolean value) {

@@ -798,12 +798,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
         refreshHomeStatusBar();
         refreshPageOrientation();
-        if (index == 0 && this.feed != null) {
-            if (this.feedReady) {
-                maybeShowHomeTutorial();
-            } else {
-                maybeShowHomeGuide();
-            }
+        if (index == 0 && this.feed != null && this.feedReady) {
+            maybeShowHomeTutorial();
         }
         if (index == 3 && this.fourthView instanceof SettingsHomeView && this.tabBar != null) {
             this.tabBar.setExpanded(false, true);
@@ -1027,7 +1023,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.tabBar.setFourth(title, iconRes, id);
         }
         showTab(3);
-        maybeShowPageTour(tourKeyForEntry(id), title);
+        // Per-module page-tour bubbles were removed.
     }
 
     private ModuleView createModuleView(final ModuleView.Type type, long targetId, String title, final boolean embedded) {
@@ -2150,7 +2146,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.feed.onPauseFeed();
         }
         refreshHomeStatusBar();
-        maybeShowPageTour(PageTourView.TOUR_MY, "");
+        // "我的" page tour was removed.
     }
 
     private void closeMyView() {
@@ -2210,7 +2206,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.feed.onPauseFeed();
         }
         refreshHomeStatusBar();
-        maybeShowPageTour(tourKeyForModule(type), title);
+        // Per-module page-tour bubbles were removed.
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2482,43 +2478,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.homeGuide != null) {
             return;
         }
-        boolean modeSeen = TutorialSettings.seen(this, HomeModeGuideView.KEY);
-        boolean searchSeen = TutorialSettings.seen(this, HomeSearchGuideView.KEY);
-        boolean frictionlessSeen = TutorialSettings.seen(this, HomeFrictionlessGuideView.KEY);
-        if (!modeSeen) {
-            maybeShowHomeGuide(0);
-            if (this.homeGuide != null) {
-                return;
-            }
-        }
-        if (this.tutorialView != null) {
+        if (this.tutorialView != null || this.homeGuide != null) {
             return;
         }
-        // Home onboarding: mode -> swipe-to-search -> frictionless -> swipe up toolbar.
-        if (!searchSeen && this.pendingTourKey.isEmpty()) {
-            maybeShowHomeGuide(1);
-            return;
-        }
-        if (!frictionlessSeen && this.pendingTourKey.isEmpty()) {
-            maybeShowHomeGuide(2);
-            return;
-        }
+        // The three home setup pages are manual introductions opened from
+        // Settings now; only the feed swipe-up gesture tour stays automatic.
         if (!TutorialSettings.seen(this, PageTourView.TOUR_FEED)
             || PageTourView.TOUR_FEED.equals(this.pendingTourKey)) {
             maybeShowPageTour(PageTourView.TOUR_FEED, "");
-        }
-    }
-
-    private void maybeShowHomeGuide() {
-        boolean modeSeen = TutorialSettings.seen(this, HomeModeGuideView.KEY);
-        boolean searchSeen = TutorialSettings.seen(this, HomeSearchGuideView.KEY);
-        boolean frictionlessSeen = TutorialSettings.seen(this, HomeFrictionlessGuideView.KEY);
-        if (!modeSeen) {
-            maybeShowHomeGuide(0);
-        } else if (!searchSeen) {
-            maybeShowHomeGuide(1);
-        } else if (!frictionlessSeen) {
-            maybeShowHomeGuide(2);
         }
     }
 
@@ -3288,6 +3255,63 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             .remove(PlayerOverlay.PREF_GUIDE_LANDSCAPE)
             .remove(PlayerOverlay.PREF_AR_HINT_SHOWN)
             .apply();
+    }
+
+    @Override // com.biibiagent.app.SettingsHomeView.Host
+    public void settingsShowGuide(final int guide) {
+        if (isFinishing() || isDestroyed()) return;
+        final SideLyingDialog dialog = new SideLyingDialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        if (guide == SettingsHomeView.GUIDE_SEARCH) {
+            final HomeSearchGuideView page = new HomeSearchGuideView(this, new HomeSearchGuideView.Listener() {
+                @Override
+                public void onDone(HomeSearchGuideView view) {
+                    dialog.dismiss();
+                }
+            });
+            dialog.setContentView(page);
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override
+                public void onDismiss(DialogInterface d) {
+                    page.destroy();
+                }
+            });
+        } else if (guide == SettingsHomeView.GUIDE_FRICTIONLESS) {
+            final HomeFrictionlessGuideView page = new HomeFrictionlessGuideView(this, new HomeFrictionlessGuideView.Listener() {
+                @Override
+                public void onDone(HomeFrictionlessGuideView view) {
+                    dialog.dismiss();
+                }
+            });
+            dialog.setContentView(page);
+            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override
+                public void onDismiss(DialogInterface d) {
+                    page.destroy();
+                }
+            });
+        } else if (guide == SettingsHomeView.GUIDE_EDGE_SWIPE) {
+            PlayerVisualGuideView page = new PlayerVisualGuideView(this, PlayerVisualGuideView.TYPE_EDGE_SWIPE, false,
+                new PlayerVisualGuideView.Listener() {
+                    @Override
+                    public void onDismiss(PlayerVisualGuideView view) {
+                        dialog.dismiss();
+                    }
+                });
+            dialog.setContentView(page);
+        } else if (guide == SettingsHomeView.GUIDE_LANDSCAPE_SWIPE) {
+            PlayerFullscreenCoachView page = new PlayerFullscreenCoachView(this,
+                PlayerFullscreenCoachView.PHASE_LANDSCAPE_SWIPE,
+                new PlayerFullscreenCoachView.Listener() {
+                    @Override
+                    public void onDone(PlayerFullscreenCoachView view) {
+                        dialog.dismiss();
+                    }
+                });
+            dialog.setContentView(page);
+        } else {
+            return;
+        }
+        dialog.show();
     }
 
     @Override // com.biibiagent.app.SettingsHomeView.Host

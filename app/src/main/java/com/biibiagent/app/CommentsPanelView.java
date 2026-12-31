@@ -1148,18 +1148,33 @@ final class CommentsPanelView extends FrameLayout {
             int maxTop = Math.max(0, this.list.getHeight() - NativeTheme.dp(this.context, 96.0f));
             targetTop = top < 0 ? 0 : Math.min(top, maxTop);
         }
+        long anchorId = rpid;
         LinearLayoutManager manager = (LinearLayoutManager) this.list.getLayoutManager();
+        ReplyState state = this.replyStates.get(Long.valueOf(rpid));
+        boolean expanding = state != null && state.expanded;
+        if (expanding && manager != null) {
+            // Expanding/previewing more replies inserts rows below the current
+            // content. Keep the exact first visible row and its offset so the
+            // list never jumps back up to the comment header.
+            int firstPos = manager.findFirstVisibleItemPosition();
+            RecyclerView.ViewHolder first = firstPos == RecyclerView.NO_POSITION
+                ? null : this.list.findViewHolderForAdapterPosition(firstPos);
+            if (first != null) {
+                anchorId = first.getItemId();
+                targetTop = first.itemView.getTop();
+            }
+        }
         if (manager == null) {
             this.adapter.rebuildRoot(rpid);
             this.adapter.notifyMoreChanged(rpid);
             updateReplyToggleRow(rpid);
-            scheduleAnchorRestore(rpid, targetTop);
+            scheduleAnchorRestore(anchorId, targetTop);
             return;
         }
         this.adapter.rebuildRoot(rpid);
         this.adapter.notifyMoreChanged(rpid);
         updateReplyToggleRow(rpid);
-        scheduleAnchorRestore(rpid, targetTop);
+        scheduleAnchorRestore(anchorId, targetTop);
     }
 
     private void updateReplyToggleRow(long rpid) {

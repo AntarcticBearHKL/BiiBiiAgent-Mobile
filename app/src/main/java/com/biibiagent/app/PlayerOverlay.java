@@ -106,15 +106,17 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         final LinearLayout row;
         final TextView hint;
         final TextView[] chars;
+        final ImageView icon;
         final boolean fullscreen;
         final PinkGradientDrawable gradient;
 
-        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, TextView[] chars,
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, TextView[] chars, ImageView icon,
                        boolean fullscreen, PinkGradientDrawable gradient) {
             this.box = box;
             this.row = row;
             this.hint = hint;
             this.chars = chars;
+            this.icon = icon;
             this.fullscreen = fullscreen;
             this.gradient = gradient;
         }
@@ -893,7 +895,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         this.tabDock.addView(dockRow, new FrameLayout.LayoutParams(-1, -1));
         RotatePromptUi dockPrompt = createRotatePrompt(false);
-        FrameLayout.LayoutParams rotatePromptParams = new FrameLayout.LayoutParams(-1, -1);
+        FrameLayout.LayoutParams rotatePromptParams = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         this.tabDock.addView(dockPrompt.box, rotatePromptParams);
         applyRotatePromptState();
         this.tabDock.post(new Runnable() {
@@ -1289,9 +1291,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         ensureChatDrawer();
         this.fullscreenRotatePrompt = createRotatePrompt(true);
-        FrameLayout.LayoutParams fullscreenPromptParams = new FrameLayout.LayoutParams(-1, -2);
+        FrameLayout.LayoutParams fullscreenPromptParams = new FrameLayout.LayoutParams(-2, -2);
         fullscreenPromptParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        fullscreenPromptParams.bottomMargin = 0;
+        fullscreenPromptParams.bottomMargin = this.navInset + NativeTheme.dp(context, 26.0f);
         addView(this.fullscreenRotatePrompt.box, fullscreenPromptParams);
         applyRotatePromptState();
     }
@@ -2954,10 +2956,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         SharedPreferences prefs = NativeTheme.prefs(getContext());
         if (mode == TUTORIAL_MODE_HALF) {
-            if (!prefs.getBoolean(PREF_GUIDE_EDGE, false)) {
-                showGuide(PlayerVisualGuideView.TYPE_EDGE_SWIPE, false);
-                return;
-            }
+            // Edge-swipe guide is now a manual page under Settings.
             if (!prefs.getBoolean(PREF_GUIDE_HALF_CONTROLS, false)) {
                 showCoach(PlayerFullscreenCoachView.PHASE_HALF_CONTROLS);
                 return;
@@ -2971,10 +2970,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 showCoach(PlayerFullscreenCoachView.PHASE_AR_ASK);
                 return;
             }
-            if (mode == TUTORIAL_MODE_LANDSCAPE && !prefs.getBoolean(PREF_GUIDE_LANDSCAPE, false)) {
-                showCoach(PlayerFullscreenCoachView.PHASE_LANDSCAPE_SWIPE);
-                return;
-            }
+            // Landscape edge-swipe guide is now a manual page under Settings.
         }
         resumeAfterTutorial();
     }
@@ -4704,67 +4700,82 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private RotatePromptUi createRotatePrompt(final boolean fullscreen) {
         final Context context = getContext();
+        boolean dark = NativeTheme.isDark(context);
+        int surface = NativeTheme.surface(context);
+        int ink = NativeTheme.foreground(context);
+        int sub = NativeTheme.tertiary(context);
+        int pink = NativeTheme.TAB_PINK;
+        int pinkSoft = dark ? 0x33FB7299 : 0xFFFFECF1;
+
         LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int boxPadH = fullscreen ? NativeTheme.dp(context, 24.0f) : 0;
-        int boxPadTop = fullscreen ? NativeTheme.dp(context, 9.0f) : 0;
-        int boxPadBottom = fullscreen
-            ? this.navInset + NativeTheme.dp(context, 12.0f)
-            : NativeTheme.dp(context, 4.0f);
-        box.setPadding(boxPadH, boxPadTop, boxPadH, boxPadBottom);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setMinimumWidth(NativeTheme.dp(context, 202.0f));
+        box.setPadding(NativeTheme.dp(context, 9.0f), NativeTheme.dp(context, 9.0f),
+            NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 9.0f));
         box.setClickable(true);
         box.setFocusable(true);
         box.setContentDescription("横屏观看，左右滑动关闭");
+        GradientDrawable bg = NativeTheme.rounded(surface, NativeTheme.dp(context, 22.0f));
+        bg.setStroke(Math.max(1, NativeTheme.dp(context, 1.0f)), NativeTheme.hairline(context));
+        box.setBackground(bg);
         PinkGradientDrawable gradient = null;
-        if (fullscreen) {
-            // Fullscreen portrait uses the same full-width animated pink sheet
-            // as the bottom drawer prompt.
-            gradient = new PinkGradientDrawable();
-            gradient.setFeatherEdges(false);
-            box.setBackground(gradient);
-        } else {
-            box.setBackground(null);
-        }
 
-        // The swipe hint is for portrait viewing, so it never rotates.
-        TextView hint = new TextView(context);
-        hint.setText(ROTATE_PROMPT_HINT);
-        hint.setTextSize(2, 10.0f);
-        hint.setTypeface(NativeTheme.titleTypeface());
-        hint.setTextColor(0xFFFFFFFF);
-        hint.setSingleLine(true);
-        hint.setIncludeFontPadding(false);
-        hint.setGravity(Gravity.CENTER);
-        hint.setShadowLayer(NativeTheme.dp(context, 3.0f), 0.0f,
-            NativeTheme.dp(context, 1.0f), 0x66000000);
-        box.addView(hint, new LinearLayout.LayoutParams(-2, -2));
+        FrameLayout iconWrap = new FrameLayout(context);
+        iconWrap.setBackground(NativeTheme.circle(pinkSoft));
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(R.drawable.ic_orientation_popup);
+        icon.setColorFilter(pink);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iconWrap.addView(icon, new FrameLayout.LayoutParams(
+            NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 20.0f), Gravity.CENTER));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+            NativeTheme.dp(context, 34.0f), NativeTheme.dp(context, 34.0f));
+        iconLp.rightMargin = NativeTheme.dp(context, 11.0f);
+        box.addView(iconWrap, iconLp);
+
+        LinearLayout textCol = new LinearLayout(context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(null);
         String text = rotatePromptText(this.rotatePromptRotation);
         TextView[] chars = new TextView[text.length()];
         for (int i = 0; i < chars.length; i += 1) {
             TextView ch = new TextView(context);
             ch.setText(String.valueOf(text.charAt(i)));
-            ch.setTextSize(2, 16.5f);
+            ch.setTextSize(2, 14.5f);
             ch.setTypeface(NativeTheme.titleTypeface());
-            ch.setTextColor(0xFFFFFFFF);
-            ch.setShadowLayer(NativeTheme.dp(context, 3.0f), 0.0f,
-                NativeTheme.dp(context, 1.0f), 0x55000000);
+            ch.setTextColor(ink);
             ch.setSingleLine(true);
             ch.setIncludeFontPadding(false);
             ch.setGravity(Gravity.CENTER);
             ch.setRotation(this.rotatePromptRotation);
             row.addView(ch, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 21.0f), NativeTheme.dp(context, 24.0f)));
+                NativeTheme.dp(context, 19.0f), NativeTheme.dp(context, 21.0f)));
             chars[i] = ch;
         }
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-2, -2);
-        rowLp.topMargin = NativeTheme.dp(context, 3.0f);
-        box.addView(row, rowLp);
+        textCol.addView(row, new LinearLayout.LayoutParams(-2, -2));
+
+        // The swipe hint is for portrait viewing, so it never rotates.
+        TextView hint = new TextView(context);
+        hint.setText(ROTATE_PROMPT_HINT);
+        hint.setTextSize(2, 10.5f);
+        hint.setTypeface(NativeTheme.bodyTypeface());
+        hint.setLetterSpacing(0.05f);
+        hint.setTextColor(sub);
+        hint.setSingleLine(true);
+        hint.setIncludeFontPadding(false);
+        hint.setGravity(Gravity.START);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-2, -2);
+        hintLp.topMargin = NativeTheme.dp(context, 2.0f);
+        textCol.addView(hint, hintLp);
+        box.addView(textCol, new LinearLayout.LayoutParams(-2, -2));
+
+        icon.setRotation(this.rotatePromptRotation);
         box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
@@ -4772,7 +4783,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        RotatePromptUi ui = new RotatePromptUi(box, row, hint, chars, fullscreen, gradient);
+        RotatePromptUi ui = new RotatePromptUi(box, row, hint, chars, icon, fullscreen, gradient);
         this.rotatePrompts.add(ui);
         return ui;
     }
@@ -4785,6 +4796,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         int h = NativeTheme.dp(getContext(), 24.0f);
         for (RotatePromptUi prompt : this.rotatePrompts) {
             prompt.box.setContentDescription(text + "，左右滑动关闭");
+            if (prompt.icon != null) prompt.icon.setRotation(normalizedRotation);
             for (int i = 0; i < prompt.chars.length; i += 1) {
                 TextView ch = prompt.chars[i];
                 if (ch == null) continue;
@@ -5077,7 +5089,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         boolean showFullscreen = show && this.portraitFullscreen && !this.landscapeStage;
         boolean showDock = show && !showFullscreen;
         if (this.chatDrawer != null) {
-            this.chatDrawer.setPromptPinkActive(showDock);
+            this.chatDrawer.setPromptPinkActive(false);
         }
         for (RotatePromptUi prompt : this.rotatePrompts) {
             boolean visible = prompt.fullscreen ? showFullscreen : showDock;
@@ -6000,6 +6012,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     /* JADX INFO: Access modifiers changed from: private */
     /* JADX INFO: renamed from: selectAdjacentTab, reason: merged with bridge method [inline-methods] */
     public void lambda$ensureComments$38(int step) {
+        if (!PlaybackSettings.bottomTabSwipe(getContext())) return;
         int next = this.selectedTab + (step >= 0 ? 1 : -1);
         while (next >= 0 && next < TAB_COUNT) {
             if (next != TAB_EPISODES || this.videoPages.size() > 1) {

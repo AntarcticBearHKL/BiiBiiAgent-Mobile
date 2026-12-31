@@ -13,6 +13,8 @@ final class PlaybackSettings {
     static final String KEY_PIP = "playback_pip";
     static final String KEY_MODE_SWIPE = "playback_mode_swipe";
     static final String KEY_SEARCH_SWIPE = "feed_search_swipe";
+    static final String KEY_ONE_HAND = "one_hand_mode";
+    static final String KEY_BOTTOM_TAB_SWIPE = "playback_bottom_tab_swipe";
     static final String KEY_SKIP_AD = "playback_skip_ad";
     static final String KEY_DEFAULT_VIDEO_TAB = "playback_default_video_tab";
     static final String DEFAULT_VIDEO_TAB_DETAIL = "detail";
@@ -50,21 +52,48 @@ final class PlaybackSettings {
         NativeTheme.prefs(context).edit().putBoolean(KEY_LOCK_SCREEN, value).apply();
     }
 
-    static boolean modeSwipe(Context context) {
+    static boolean oneHandMode(Context context) {
+        return NativeTheme.prefs(context).getBoolean(KEY_ONE_HAND, true);
+    }
+
+    static void setOneHandMode(Context context, boolean value) {
+        NativeTheme.prefs(context).edit().putBoolean(KEY_ONE_HAND, value).apply();
+    }
+
+    static boolean modeSwipeRaw(Context context) {
         return NativeTheme.prefs(context).getBoolean(KEY_MODE_SWIPE, true);
+    }
+
+    static boolean modeSwipe(Context context) {
+        return oneHandMode(context) && modeSwipeRaw(context);
     }
 
     static void setModeSwipe(Context context, boolean value) {
         NativeTheme.prefs(context).edit().putBoolean(KEY_MODE_SWIPE, value).apply();
     }
 
+    static boolean searchSwipeRaw(Context context) {
+        return NativeTheme.prefs(context).getBoolean(KEY_SEARCH_SWIPE, true);
+    }
+
     static boolean searchSwipe(Context context) {
-        // The edge-search gesture is always available; the old preference is no longer exposed.
-        return true;
+        return oneHandMode(context) && searchSwipeRaw(context);
     }
 
     static void setSearchSwipe(Context context, boolean value) {
-        // Kept for source compatibility with the onboarding guide; the gesture cannot be disabled.
+        NativeTheme.prefs(context).edit().putBoolean(KEY_SEARCH_SWIPE, value).apply();
+    }
+
+    static boolean bottomTabSwipeRaw(Context context) {
+        return NativeTheme.prefs(context).getBoolean(KEY_BOTTOM_TAB_SWIPE, true);
+    }
+
+    static boolean bottomTabSwipe(Context context) {
+        return oneHandMode(context) && bottomTabSwipeRaw(context);
+    }
+
+    static void setBottomTabSwipe(Context context, boolean value) {
+        NativeTheme.prefs(context).edit().putBoolean(KEY_BOTTOM_TAB_SWIPE, value).apply();
     }
 
     static int adSkipMode(Context context) {
