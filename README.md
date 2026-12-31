@@ -50,7 +50,7 @@
 
 ## 实机长这样
 
-下面都是 Android 1.2.6 实机截图，界面没有后期替换。推荐流用的是通用内容，不露头像、昵称这些账号信息。
+下面都是 Android 1.2.6 实机截图，完整放在 iPhone 灵动岛外框里展示，屏幕里的界面没有后期替换。推荐流用的是通用内容，不露头像、昵称这些账号信息。
 
 | 一句话，让它从首页挑视频 | 看得见思考过程，回答里直接带视频卡 | 时间轴标出每一段在讲什么，点一下就能跳 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Agent 是加分项，日常刷视频的底子也没糊弄：
 - **日常也齐**：扫码登录不跳网页，搜索热榜和联想，动态、私信、通知，收藏夹、历史和稍后再看，会员中心和 UP 主页，浅色/深色主题，稳定版/测试版更新通道。
 
 <p align="center">
-  <a href="docs/screenshots/feed-home.png"><img src="docs/screenshots/feed-home.png" width="320" alt="首页推荐流实机截图"></a>
+  <a href="docs/screenshots/feed-home.png"><img src="docs/screenshots/feed-home.png" width="360" alt="首页推荐流实机截图"></a>
 </p>
 <p align="center"><sub>首页推荐流 · Android 实机截图</sub></p>
 
