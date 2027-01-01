@@ -10,6 +10,10 @@ final class VideoItem {
     long aid = 0;
     long cid = 0;
     long mid = 0;
+    String seriesKey = "";
+    String seriesTitle = "";
+    int seriesIndex = 0;
+    int seriesTotal = 0;
     String title = "";
     String pic = "";
     String pic43 = "";

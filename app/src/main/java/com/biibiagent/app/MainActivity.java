@@ -72,6 +72,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private VideoListView following;
     private View fourthView;
     private ModuleView moduleView;
+    private OfflineDownloadView libraryDrawer;
     private MessagesView messagesView;
     private SettingsHomeView settingsView;
     private VideoListView profileView;
@@ -241,6 +242,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             this.api = new BiliApi(this, this.cookies);
         }
         this.extras = new BiliExtras(this.cookies, this.api);
+        VideoDownloadManager.init(this, this.api, this.extras, this.cookies);
         if (this.cookies != null && this.cookies.loggedIn()) {
             try {
                 String telemetryUser = this.cookies.get("DedeUserID");
@@ -256,6 +258,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         WatchStore.init(this);
         ImageGlideModule.clearLegacyDiskCacheOnce(this);
         CacheManager.oneTimeResetIfNeeded(this);
+        UpdateManager.cleanupUpdateCache(this);
         FeedSeenStore.prewarm(this);
         final int generation = this.authGeneration;
         this.currentEntryId = "recommend";
@@ -732,7 +735,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private boolean hasFullscreenPage() {
         // Settings is hosted below the persistent bottom drawer like Messages.
-        return this.moduleView != null && this.moduleView.isFullscreenPage();
+        return this.libraryDrawer != null || (this.moduleView != null && this.moduleView.isFullscreenPage());
     }
 
     private String spaceAiName() {
@@ -788,6 +791,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             View playerSource = this.overlay.drawerBackdropSourceView();
             return playerSource != null ? playerSource : this.overlay;
         }
+        if (this.libraryDrawer != null) return this.libraryDrawer;
         if (this.settingsView != null) return this.settingsView;
         if (this.messagesView != null) return this.messagesView;
         if (this.moduleView != null && this.moduleView.getVisibility() == View.VISIBLE) return this.moduleView;
@@ -1136,7 +1140,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 openModuleView(ModuleView.Type.HISTORY, 0L, "播放历史");
                 break;
             case "watch_later":
-                openModuleView(ModuleView.Type.WATCH_LATER, 0L, "稍后再看");
+                openLibraryPage("watch_later");
                 break;
             case "search":
                 openHomeSearchFromToolbar();
@@ -1229,7 +1233,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             openMessagesView(MessagesView.TAB_DM);
             return;
         }
-        if (type == ModuleView.Type.HISTORY || type == ModuleView.Type.WATCH_LATER) {
+        if (type == ModuleView.Type.WATCH_LATER) {
+            openLibraryPage("watch_later");
+            return;
+        }
+        if (type == ModuleView.Type.HISTORY) {
             openModuleView(type, 0L, title);
             return;
         }
@@ -1629,6 +1637,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.feed != null && this.currentView == this.feed && !agentVisible && !hasModuleOverlay()) {
             this.toolbarHidden = this.feed.isToolbarHidden();
         }
+        if (this.tabBar != null) {
+            try { this.tabBar.cancelPeekDragPreview(); } catch (Throwable ignored) {}
+        }
         this.showPersistentDrawer();
         if (!agentVisible && this.feed != null && this.currentView == this.feed && !restoringProfile
             && !hasModuleOverlay()) {
@@ -1658,6 +1669,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             }
         }
         restoreDrawerAfterPlayer(allowHandback);
+        if (allowHandback && this.tabBar != null && !shouldKeepDrawerHidden()) {
+            this.tabBar.setHost(this.homeDrawerHost);
+            this.tabBar.setHidden(false, false);
+        }
         refreshPageOrientation();
         scheduleAgentRetentionCleanup(RETENTION_RETRY_DELAY_MS);
         Log.i("BiiBiiAgentBack", "closeOverlay end");
@@ -2356,6 +2371,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     /* JADX INFO: Access modifiers changed from: private */
     public void openModuleView(final ModuleView.Type type, final long targetId, final String title) {
+        if (type == ModuleView.Type.WATCH_LATER) {
+            openLibraryPage("watch_later");
+            return;
+        }
         if (type == ModuleView.Type.MESSAGES) {
             openMessagesView();
             return;
@@ -2369,7 +2388,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             return;
         }
         removeOverlayForPageSwitch(true);
-        ModuleView view = createModuleView(type, targetId, title, false);
+        final ModuleView view = createModuleView(type, targetId, title, false);
         this.moduleView = view;
         if (view.isFullscreenPage()) {
             addFullscreenPage(view);
@@ -2393,6 +2412,64 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
         final ModuleView view = this.moduleView;
         this.moduleView = null;
+        animatePageOut(view, new Runnable() {
+            @Override
+            public void run() {
+                if (root != null) root.removeView(view);
+                try {
+                    view.destroy();
+                } catch (Throwable ignored) {
+                }
+                showPersistentDrawer();
+                refreshSystemEdgeGestures();
+                refreshHomeStatusBar();
+                refreshPageOrientation();
+                if (feed != null && currentView == feed && overlay == null && myView == null
+                    && !hasModuleOverlay() && !searchVisible && !isAgentVisible()) {
+                    feed.onResumeFeed();
+                }
+            }
+        });
+    }
+
+    private void openLibraryPage(String initialTab) {
+        if (this.messagesView != null) closeMessagesView();
+        if (this.settingsView != null) closeSettingsView();
+        if (this.moduleView != null) closeModuleView();
+        if (this.profileView != null) closeProfileView();
+        if (this.libraryDrawer != null) {
+            this.libraryDrawer.destroy();
+            if (this.root != null) this.root.removeView(this.libraryDrawer);
+            this.libraryDrawer = null;
+        }
+        if (isFinishing() || isDestroyed() || this.root == null) return;
+        OfflineDownloadView view = new OfflineDownloadView(this, this.extras, new OfflineDownloadView.Listener() {
+            @Override
+            public void onOpenVideo(VideoItem item) {
+                // Keep the library page underneath so closing the player returns to
+                // the exact same tab, scroll position and open series submenu.
+                if (item != null && item.bvid != null && !item.bvid.isEmpty()) {
+                    MainActivity.this.lambda$showTab$7(item, null);
+                }
+            }
+        }, initialTab);
+        this.libraryDrawer = view;
+        addFullscreenPage(view);
+        animatePageIn(view);
+        refreshPageOrientation();
+        refreshSystemEdgeGestures();
+        if (this.feed != null) this.feed.onPauseFeed();
+        refreshHomeStatusBar();
+    }
+
+    private void closeLibraryDrawer() {
+        if (this.libraryDrawer == null) return;
+        final OfflineDownloadView view = this.libraryDrawer;
+        this.libraryDrawer = null;
+        if (this.root == null) {
+            view.destroy();
+            return;
+        }
         animatePageOut(view, new Runnable() {
             @Override
             public void run() {
@@ -2546,6 +2623,15 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     /** Remove any standalone overlay page immediately (used when switching page kinds). */
     private void removeOverlayForPageSwitch(boolean includeProfile) {
+        if (this.libraryDrawer != null) {
+            OfflineDownloadView view = this.libraryDrawer;
+            this.libraryDrawer = null;
+            if (this.root != null) this.root.removeView(view);
+            try {
+                view.destroy();
+            } catch (Throwable ignored) {
+            }
+        }
         if (this.settingsView != null) {
             SettingsHomeView view = this.settingsView;
             this.settingsView = null;
@@ -4362,6 +4448,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             closeSettingsView();
             return;
         }
+        if (this.libraryDrawer != null) {
+            if (!this.libraryDrawer.handleBack()) closeLibraryDrawer();
+            return;
+        }
         if (this.moduleView != null) {
             closeModuleView();
             return;
@@ -4451,6 +4541,10 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 return;
             }
             closeSettingsView();
+            return;
+        }
+        if (this.libraryDrawer != null) {
+            if (!this.libraryDrawer.handleBack()) closeLibraryDrawer();
             return;
         }
         if (this.moduleView != null) {

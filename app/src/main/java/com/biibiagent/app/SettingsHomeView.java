@@ -122,6 +122,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     private TextView accountBadge;
     private TextView accountLetter;
     private ImageView accountAvatar;
+    private boolean updatePageOpen;
 
     private static final String KEY_ACCOUNT_CACHE = "settings_account_cache";
     private static final String KEY_AVATAR_FACE = "settings_avatar_face";
@@ -204,6 +205,12 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     }
 
     boolean handleBack() {
+        if (this.updatePageOpen) {
+            this.updatePageOpen = false;
+            this.scroll.scrollTo(0, 0);
+            rebuild();
+            return true;
+        }
         return false;
     }
 
@@ -231,6 +238,10 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
     private void rebuild() {
         this.list.removeAllViews();
+        if (this.updatePageOpen) {
+            buildUpdatePage();
+            return;
+        }
         this.orientationValue = null;
         this.qualityValue = null;
         this.defaultTabValue = null;
@@ -321,7 +332,57 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                         Toast.makeText(this.context, "请在应用内打开设置后导出", Toast.LENGTH_SHORT).show();
                     }
                 });
-        addNavRow(system, R.drawable.ic_setting_update, "检查更新",
+        addNavRow(system, R.drawable.ic_setting_update, "更新",
+                "自动更新、测试版与检查更新", null, () -> {
+                    this.updatePageOpen = true;
+                    this.scroll.scrollTo(0, 0);
+                    rebuild();
+                });
+    }
+
+    private void buildUpdatePage() {
+        LinearLayout header = new LinearLayout(this.context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(2), dp(4), dp(6), dp(12));
+        ImageView back = new ImageView(this.context);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(this.textColor);
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setPadding(dp(9), dp(9), dp(9), dp(9));
+        back.setContentDescription("返回");
+        back.setClickable(true);
+        back.setFocusable(true);
+        back.setOnClickListener(view -> {
+            Haptics.tap(view);
+            this.updatePageOpen = false;
+            this.scroll.scrollTo(0, 0);
+            rebuild();
+        });
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        backLp.rightMargin = dp(4);
+        header.addView(back, backLp);
+        TextView title = text("更新", 26f, this.textColor);
+        title.setTypeface(NativeTheme.boldTypeface());
+        title.setLetterSpacing(-0.02f);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView version = text("v" + UpdateManager.currentVersion(this.context), 10.5f, this.text3);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(dp(9), dp(5), dp(9), dp(5));
+        version.setBackground(strokeBg(this.surface, dp(999), this.line));
+        header.addView(version, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(-1, -2);
+        headerLp.bottomMargin = dp(14);
+        this.list.addView(header, headerLp);
+
+        LinearLayout group = addGroup();
+        addSwitchRow(group, R.drawable.ic_setting_autoplay, "自动更新",
+                "启动时在后台检查并自动下载新版本", UpdateManager.autoUpdate(this.context),
+                (view, checked) -> UpdateManager.setAutoUpdate(this.context, checked));
+        addSwitchRow(group, R.drawable.ic_setting_beta, "使用测试版",
+                "接收 Beta、RC 等预发布版本", UpdateManager.betaUpdate(this.context),
+                (view, checked) -> UpdateManager.setBetaUpdate(this.context, checked));
+        addNavRow(group, R.drawable.ic_setting_update, "检查更新",
                 "当前版本 " + UpdateManager.currentVersion(this.context), "检查",
                 () -> UpdateManager.manualCheck(this.context));
     }

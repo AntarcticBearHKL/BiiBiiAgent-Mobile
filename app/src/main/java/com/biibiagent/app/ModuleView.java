@@ -246,7 +246,9 @@ final class ModuleView extends FrameLayout {
         int titleInset = videoListStyle ? TopBlur.insetTop(this) : headerHeight;
         int contentBottom = favoritesStyle
             ? NativeTheme.dp(context, 112.0f) + navigationBar()
-            : (isHistoryStyle() ? NativeTheme.dp(context, 28.0f) + navigationBar() : NativeTheme.dp(context, 108.0f));
+            : (isHistoryStyle() ? NativeTheme.dp(context, 28.0f)
+                + (this.type == Type.WATCH_LATER ? NativeTheme.dp(context, 116.0f) : 0) + navigationBar()
+                : NativeTheme.dp(context, 108.0f));
         this.list.setPadding(historySide, titleInset, historySide, contentBottom);
         FrameLayout contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.background(context));

@@ -142,6 +142,19 @@ final class UpdateManager {
         check(context, true);
     }
 
+    /** Remove update APKs left in cache from previous update attempts. */
+    static void cleanupUpdateCache(Context context) {
+        try {
+            File dir = new File(context.getApplicationContext().getCacheDir(), "updates");
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File file : files) {
+                if (file != null && file.isFile()) file.delete();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void check(final Context context, final boolean manual) {
         final Context app = context.getApplicationContext();
         if (checking) {
@@ -277,6 +290,14 @@ final class UpdateManager {
                     File dir = new File(app.getCacheDir(), "updates");
                     if (!dir.exists() && !dir.mkdirs()) {
                         throw new IOException("无法创建更新目录");
+                    }
+                    // Only one update installer is ever needed: drop leftovers from
+                    // earlier versions so they do not accumulate in cache forever.
+                    File[] stale = dir.listFiles();
+                    if (stale != null) {
+                        for (File old : stale) {
+                            if (old != null && old.isFile()) old.delete();
+                        }
                     }
                     file = new File(dir, "biibiagent-" + release.tag.replaceAll("[^A-Za-z0-9._-]", "_") + ".apk");
                     if (file.exists() && !file.delete()) {

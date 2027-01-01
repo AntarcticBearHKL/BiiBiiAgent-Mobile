@@ -153,10 +153,6 @@ final class SpaceQuickBar extends LinearLayout {
         return NativeTheme.isDark(context) ? 0x26FB7299 : 0xFFFFECF1;
     }
 
-    private static int softPinkPressed(Context context) {
-        return NativeTheme.isDark(context) ? 0x40FB7299 : 0xFFFFDFE8;
-    }
-
     private static int accentText(Context context) {
         return NativeTheme.isDark(context) ? 0xFFFF8FB0 : 0xFFD6336C;
     }

@@ -6586,10 +6586,40 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.episodesView = new EpisodesView(getContext(), this.videoPages, this.currentPageCid);
         this.episodesView.setOnSwipeListener(tabSwipeListener());
         this.episodesView.setListener(new EpisodesView.Listener() {
-        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.biibiagent.app.PlayerOverlay$$ExternalSyntheticLambda23
             @Override // com.biibiagent.app.EpisodesView.Listener
-            public final void onSelect(VideoPage videoPage) {
-                this.f$0.selectPage(videoPage);
+            public void onSelect(VideoPage videoPage) {
+                PlayerOverlay.this.selectPage(videoPage);
+            }
+
+            @Override // com.biibiagent.app.EpisodesView.Listener
+            public void onDownloadEpisodes(List<VideoPage> pages, Runnable onStarted) {
+                if (pages == null || pages.isEmpty() || PlayerOverlay.this.item == null) return;
+                VideoItem base = PlayerOverlay.this.item;
+                ArrayList<VideoItem> items = new ArrayList<>();
+                int total = PlayerOverlay.this.videoPages.size();
+                for (int i = 0; i < pages.size(); i += 1) {
+                    VideoPage page = pages.get(i);
+                    VideoItem v = new VideoItem();
+                    v.bvid = base.bvid;
+                    v.aid = base.aid;
+                    v.cid = page.cid;
+                    v.mid = base.mid;
+                    v.title = (page.title == null || page.title.isEmpty()) ? base.title : page.title;
+                    v.pic = base.pic;
+                    v.owner = base.owner;
+                    v.ownerFace = base.ownerFace;
+                    int sec = Math.max(0, page.duration);
+                    v.durationSec = sec;
+                    v.duration = sec >= 3600
+                        ? String.format(Locale.ROOT, "%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
+                        : String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
+                    v.seriesKey = base.bvid;
+                    v.seriesTitle = base.title;
+                    v.seriesIndex = page.page;
+                    v.seriesTotal = total;
+                    items.add(v);
+                }
+                DownloadQualityDialog.showBatch(PlayerOverlay.this.getContext(), items, base.title, onStarted);
             }
         });
         this.episodesView.setProgressSource(new EpisodesView.ProgressSource() {
@@ -7192,6 +7222,16 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         dismissAdSkipDialog();
         Haptics.tap(this);
         this.closing = true;
+        // Block drawer swipes while the player is animating away; closeOverlay
+        // restores the shared drawer for the page underneath.
+        if (this.chatDrawer != null) {
+            try { this.chatDrawer.cancelPeekDragPreview(); } catch (Throwable ignored) {}
+            try {
+                if (this.chatDrawer instanceof GlassTabBarView) {
+                    ((GlassTabBarView) this.chatDrawer).setHidden(true, false);
+                }
+            } catch (Throwable ignored) {}
+        }
         this.arAskHalfScreenPending = false;
         this.arCaptureToken++;
         if (this.chatDrawer != null) this.chatDrawer.clearArAskSession();

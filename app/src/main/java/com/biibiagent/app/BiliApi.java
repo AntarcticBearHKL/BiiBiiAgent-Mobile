@@ -2049,7 +2049,30 @@ final class BiliApi {
         }
     }
 
+    /** Full danmaku list for an offline snapshot (no player overlay cap). */
+    JSONObject danmakuSnapshot(long cid) {
+        try {
+            String raw = this.cookies.request("https://comment.bilibili.com/" + cid + ".xml", null, null);
+            JSONArray items = parseDanmakuXML(raw, 50000);
+            if (items == null) {
+                String raw2 = this.cookies.request("https://api.bilibili.com/x/v1/dm/list.so?oid=" + cid, null, null);
+                items = parseDanmakuXML(raw2, 50000);
+            }
+            if (items == null) return error(new IllegalStateException("danmaku unavailable"));
+            JSONObject out = new JSONObject();
+            out.put("ok", true);
+            out.put("items", items);
+            return out;
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
     private static JSONArray parseDanmakuXML(String raw) throws Exception {
+        return parseDanmakuXML(raw, 1600);
+    }
+
+    private static JSONArray parseDanmakuXML(String raw, int maxCount) throws Exception {
         if (raw == null) {
             return null;
         }
@@ -2059,7 +2082,7 @@ final class BiliApi {
         JSONArray items = new JSONArray();
         Matcher matcher = Pattern.compile("<d p=\"([^\"]+)\"[^>]*>(.*?)</d>", 32).matcher(raw);
         int count = 0;
-        while (matcher.find() && count < 1600) {
+        while (matcher.find() && count < maxCount) {
             String[] parts = matcher.group(1).split(",");
             if (parts.length >= 4) {
                 JSONObject row = new JSONObject();

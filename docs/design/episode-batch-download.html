@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分集批量下载 · 互动设计原型</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { --page:#F4F2F3; --panel:#FFFFFF; --tx:#17191E; --tx2:#5F636C; --tx3:#989CA5; --line:#ECEDF0; --pink:#FB7299; --accent:#D6336C; }
+  html { background: var(--page); }
+  body { margin:0; background:var(--page); color:var(--tx); font-family:"Alibaba PuHuiTi 3.0","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif; -webkit-font-smoothing:antialiased; }
+  button { font-family:inherit; -webkit-tap-highlight-color:transparent; }
+  .page { max-width:1120px; margin:0 auto; padding:34px 28px 54px; }
+  .top { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; margin-bottom:24px; }
+  .eyebrow { font-size:11.5px; font-weight:700; letter-spacing:.12em; color:var(--pink); margin-bottom:10px; }
+  h1 { margin:0; font-size:30px; line-height:1.35; letter-spacing:-.02em; font-weight:700; }
+  .lead { margin:10px 0 0; max-width:700px; font-size:14.5px; line-height:1.75; color:var(--tx2); }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; flex:none; padding-top:22px; max-width:460px; }
+  .ctrl { height:34px; padding:0 13px; border-radius:17px; border:1px solid var(--line); background:var(--panel); color:var(--tx2); font-size:12px; font-weight:600; cursor:pointer; }
+  .ctrl.on { background:#FFECF1; border-color:transparent; color:#D6336C; }
+  .layout { display:grid; grid-template-columns:390px minmax(320px,1fr); gap:34px; align-items:start; }
+  .phone-wrap { position:sticky; top:22px; width:390px; }
+  .phone { background:#19191C; border-radius:50px; padding:10px; }
+  .screen { --bg:#FFFFFF; --sheet:#FFFFFF; --tx:#17191E; --tx2:#5F636C; --tx3:#989CA5; --ln:#ECEDF0; --chip:#F6F5F7; --softPink:#FFECF1; --accent:#D6336C; --pink:#FB7299; --grip:#D5D8DE; --media:#F6F7F9; --scrim:rgba(10,12,16,.36); position:relative; width:100%; height:844px; border-radius:40px; overflow:hidden; background:var(--bg); color:var(--tx); }
+  .screen.dark { --bg:#000000; --sheet:#0D0D0F; --tx:#F4F5F7; --tx2:#B4B7BF; --tx3:#777B84; --ln:#24252A; --chip:#1C1D22; --softPink:#2B1A21; --accent:#FF8FB0; --grip:#3A3C42; --media:#17181C; --scrim:rgba(0,0,0,.58); }
+  .screen button { color:inherit; }
+  .statusbar { position:absolute; left:0; right:0; top:0; height:34px; padding:7px 22px 0; display:flex; align-items:center; justify-content:space-between; font-size:12px; font-weight:700; z-index:30; pointer-events:none; }
+  .sys { display:inline-flex; align-items:center; gap:5px; font-size:10.5px; }
+  .batt { width:20px; height:10px; border:1.4px solid currentColor; border-radius:3px; display:inline-block; position:relative; }
+  .batt::after { content:""; position:absolute; right:-3px; top:2px; width:2px; height:4px; background:currentColor; border-radius:0 1px 1px 0; opacity:.7; }
+  .batt i { position:absolute; left:1.5px; top:1.5px; bottom:1.5px; width:12px; background:currentColor; border-radius:1px; }
+  .view { position:absolute; inset:0; display:none; flex-direction:column; background:var(--bg); }
+  .view.active { display:flex; }
+
+  /* player top + tabs */
+  .video-top { flex:none; height:224px; background:#121417; position:relative; overflow:hidden; display:flex; align-items:flex-end; padding:0 16px 14px; color:#fff; }
+  .screen.dark .video-top { background:#050506; }
+  .video-top .vp-cover { position:absolute; inset:0; display:grid; place-items:center; font-size:52px; opacity:.9; }
+  .video-top .vp-title { position:relative; z-index:1; font-size:13.5px; line-height:1.45; font-weight:600; text-shadow:0 1px 4px rgba(0,0,0,.55); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .video-top .vp-dur { position:absolute; right:14px; bottom:14px; z-index:1; height:20px; padding:0 6px; border-radius:5px; background:rgba(0,0,0,.55); font-size:10px; font-weight:600; display:inline-flex; align-items:center; }
+  .player-tabs { flex:none; height:46px; display:flex; align-items:center; padding:0 8px; border-bottom:1px solid var(--ln); gap:2px; }
+  .ptab { flex:1; height:46px; border:0; background:transparent; position:relative; font-size:13px; font-weight:600; color:var(--tx3) !important; cursor:pointer; }
+  .ptab.on { color:var(--tx) !important; font-weight:700; }
+  .ptab.on::after { content:""; position:absolute; left:50%; bottom:0; width:18px; height:2.5px; margin-left:-9px; border-radius:2px; background:var(--pink); }
+
+  /* episodes list */
+  .ep-head { flex:none; height:56px; padding:0 16px 0 18px; display:flex; align-items:center; gap:8px; }
+  .ep-head-title { flex:1; font-size:16px; font-weight:700; letter-spacing:-.01em; }
+  .head-icon { width:34px; height:34px; border-radius:17px; border:0; background:transparent; display:grid; place-items:center; cursor:pointer; color:var(--tx2) !important; }
+  .head-icon:active { background:var(--chip); }
+  .he-ic { width:20px; height:20px; display:block; }
+  .ep-scroll { flex:1; min-height:0; overflow-y:auto; padding:0 12px 12px; scrollbar-width:none; }
+  .ep-scroll::-webkit-scrollbar { display:none; }
+  .ep-row { display:flex; align-items:center; gap:10px; min-height:58px; padding:9px 10px 9px 8px; margin:2px 0; border-radius:12px; cursor:pointer; transition:background .15s; }
+  .ep-row:active { background:var(--chip); }
+  .ep-row.current .ep-title { color:var(--accent); }
+  .ep-row.selected { background:var(--softPink); }
+  .ep-row.selected .ep-title { color:var(--accent); }
+  .ep-idx { width:26px; font-size:11px; font-weight:700; color:var(--tx3); text-align:center; flex:none; font-variant-numeric:tabular-nums; }
+  .ep-row.current .ep-idx { color:var(--accent); }
+  .ep-main { flex:1; min-width:0; }
+  .ep-title { font-size:14px; line-height:1.45; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ep-sub { margin-top:3px; font-size:11px; color:var(--tx3); display:flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
+  .ep-sub .now { color:var(--accent); font-weight:700; }
+  .ep-dur { font-size:11px; color:var(--tx3); flex:none; font-variant-numeric:tabular-nums; }
+  .ep-state { font-size:11px; font-weight:600; color:var(--tx3); flex:none; }
+  .ep-state.done { color:var(--accent); }
+  .ep-state.run { color:var(--pink); }
+  .ep-line { height:1px; background:var(--ln); margin:0 10px 0 44px; flex:none; }
+  .check { width:21px; height:21px; border-radius:50%; border:1.5px solid var(--tx3); display:grid; place-items:center; flex:none; color:transparent; transition:all .15s; }
+  .ep-row.selected .check { background:var(--pink); border-color:var(--pink); color:#fff; }
+  .check svg { width:13px; height:13px; }
+  .ep-progress { margin-top:5px; height:3px; border-radius:2px; background:var(--ln); overflow:hidden; }
+  .ep-progress i { display:block; height:100%; border-radius:2px; background:var(--pink); width:42%; }
+
+  /* select header */
+  .sel-head { flex:none; height:56px; padding:0 12px 0 14px; display:flex; align-items:center; gap:8px; }
+  .sel-cancel { border:0; background:transparent; padding:8px 6px; font-size:13px; font-weight:600; line-height:1; color:var(--tx) !important; cursor:pointer; }
+  .sel-count { flex:1; font-size:13px; font-weight:600; line-height:1; color:var(--tx); letter-spacing:0; }
+  .sel-count b { color:inherit; font-size:inherit; font-weight:inherit; }
+  .sel-all { border:0; background:transparent; padding:8px 8px; font-size:13px; font-weight:600; line-height:1; color:var(--tx) !important; cursor:pointer; white-space:nowrap; }
+  .sel-dl { height:30px; padding:0 14px; border-radius:15px; border:0; background:var(--pink); color:#fff !important; font-size:13px; font-weight:600; line-height:1; cursor:pointer; white-space:nowrap; }
+  .sel-dl:disabled { opacity:.35; cursor:default; }
+  .sel-bar { flex:none; padding:8px 14px 10px; border-top:1px solid var(--ln); font-size:11px; color:var(--tx3); display:flex; justify-content:space-between; align-items:center; }
+  .sel-bar b { color:var(--tx2); font-weight:600; }
+
+  /* batch sheet */
+  .sheet-view { background:transparent; }
+  .scrim { position:absolute; inset:0; background:var(--scrim); }
+  .sheet { position:relative; margin-top:auto; width:100%; max-height:78%; background:var(--sheet); border-radius:28px 28px 0 0; display:flex; flex-direction:column; overflow:hidden; padding-bottom:10px; }
+  .grip { width:36px; height:4px; border-radius:2px; background:var(--grip); margin:9px auto 4px; flex:none; }
+  .shead { flex:none; padding:8px 20px 0; }
+  .stitle { margin:0; font-size:19px; font-weight:700; letter-spacing:-.01em; }
+  .ssub { margin-top:5px; font-size:12px; color:var(--tx3); }
+  .sscroll { flex:1; min-height:0; overflow-y:auto; padding:12px 20px 4px; scrollbar-width:none; }
+  .sscroll::-webkit-scrollbar { display:none; }
+  .quality { width:100%; height:46px; border:0; background:transparent; display:flex; align-items:center; gap:9px; padding:0 8px; margin:1px 0; border-radius:11px; cursor:pointer; text-align:left; }
+  .quality.selected { background:var(--softPink); }
+  .qname { font-size:13.5px; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
+  .quality.selected .qname { color:var(--accent); }
+  .qbadge { height:18px; padding:0 5px; border-radius:5px; background:var(--bg); color:var(--accent); font-size:9.5px; font-weight:700; display:inline-flex; align-items:center; }
+  .qsize { margin-left:auto; font-size:11.5px; color:var(--tx3); }
+  .qcheck { width:18px; height:18px; display:grid; place-items:center; color:transparent; }
+  .quality.selected .qcheck { color:var(--pink); }
+  .sfoot { flex:none; padding:10px 20px 14px; }
+  .primary { width:100%; height:48px; border:0; border-radius:15px; background:var(--pink); color:#fff !important; font-size:14px; font-weight:700; cursor:pointer; }
+
+  /* downloads page */
+  .dl-view { background:var(--bg); }
+  .dl-scroll { flex:1; min-height:0; overflow-y:auto; padding:46px 14px 10px; scrollbar-width:none; }
+  .dl-scroll::-webkit-scrollbar { display:none; }
+  .series { margin:4px 0 12px; border-radius:16px; border:1px solid var(--ln); overflow:hidden; background:var(--bg); }
+  .series-head { display:flex; align-items:center; gap:11px; padding:12px; cursor:pointer; }
+  .series-head:active { background:var(--chip); }
+  .scover { width:86px; height:56px; border-radius:10px; background:#E9F0EC; position:relative; overflow:hidden; flex:none; display:grid; place-items:center; font-size:23px; }
+  .screen.dark .scover { background:#131B17; }
+  .scover .stag { position:absolute; left:4px; top:4px; height:16px; padding:0 4px; border-radius:4px; background:rgba(12,16,22,.58); color:#fff; font-size:8.5px; font-weight:700; display:inline-flex; align-items:center; }
+  .sinfo { flex:1; min-width:0; }
+  .stitle2 { font-size:13.5px; line-height:1.4; font-weight:700; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .smeta { margin-top:4px; font-size:11px; color:var(--tx3); font-variant-numeric:tabular-nums; }
+  .smeta .run { color:var(--pink); font-weight:600; }
+  .schev { width:18px; height:18px; color:var(--tx3); flex:none; transition:transform .2s; }
+  .series.open .schev { transform:rotate(90deg); }
+  .series-body { display:none !important; border-top:1px solid var(--ln); padding:2px 12px 4px 12px; }
+  .series-back { display:flex; align-items:center; gap:8px; padding:4px 2px 10px; }
+  .series-back-btn { width:36px; height:36px; border:0; border-radius:18px; background:transparent; display:grid; place-items:center; color:var(--tx) !important; cursor:pointer; flex:none; }
+  .series-back-btn svg { width:20px; height:20px; }
+  .series-title-main { font-size:15px; line-height:1.4; font-weight:700; }
+  .series-sub-main { margin-top:3px; font-size:11px; color:var(--tx3); }
+  .series-menu { border:1px solid var(--ln); border-radius:16px; padding:2px 12px 4px; background:var(--bg); }
+  .sub-row { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--ln); cursor:pointer; }
+  .sub-row:last-child { border-bottom:0; }
+  .sub-cover { width:96px; height:54px; border-radius:9px; background:#EEF0F5; flex:none; display:grid; place-items:center; font-size:21px; }
+  .screen.dark .sub-cover { background:#1A1B20; }
+  .sub-info { flex:1; min-width:0; }
+  .sub-title { font-size:12.5px; line-height:1.4; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .sub-meta { margin-top:4px; font-size:10.5px; color:var(--tx3); font-variant-numeric:tabular-nums; }
+  .sub-meta .done { color:var(--accent); font-weight:600; }
+  .sub-meta .run { color:var(--pink); font-weight:600; }
+  .sub-progress { margin-top:5px; height:3px; border-radius:2px; background:var(--ln); overflow:hidden; }
+  .sub-progress i { display:block; height:100%; width:42%; border-radius:2px; background:var(--pink); }
+  .trash { width:34px; height:34px; border:0; background:transparent; color:var(--tx3) !important; display:grid; place-items:center; cursor:pointer; flex:none; padding:0; }
+  .trash svg { width:18px; height:18px; }
+  .single-row { display:flex; align-items:center; gap:11px; padding:12px 4px; border-bottom:1px solid var(--ln); cursor:pointer; }
+  .single-row .sub-cover { width:112px; height:63px; }
+  .empty-note { padding:20px 4px; font-size:11px; color:var(--tx3); line-height:1.6; }
+
+  /* bottom library switch (same 104dp as home peek) */
+  .lib-bar { flex:none; background:var(--sheet); border-radius:24px 24px 0 0; border-top:1px solid var(--ln); padding:8px 10px 18px; }
+  .lib-grip { width:36px; height:4px; border-radius:2px; background:var(--grip); margin:6px auto 8px; }
+  .lib-row2 { display:flex; height:68px; align-items:center; }
+  .lib-item { flex:1; height:64px; border-radius:14px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; font-size:11.8px; font-weight:600; color:var(--tx2); cursor:pointer; }
+  .lib-item.on { background:var(--softPink); color:var(--accent); font-weight:700; }
+  .lib-item svg { width:22px; height:22px; }
+  .lib-item.on svg { color:var(--pink); }
+
+  /* right notes */
+  .notes { display:flex; flex-direction:column; gap:14px; }
+  .note-card { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:20px 22px; }
+  .note-card h3 { margin:0 0 10px; font-size:15px; font-weight:700; }
+  .note-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:9px; }
+  .note-list li { position:relative; padding-left:18px; font-size:13px; line-height:1.68; color:var(--tx2); }
+  .note-list li::before { content:""; position:absolute; left:2px; top:8px; width:5px; height:5px; border-radius:50%; background:var(--pink); }
+  .note-list b { color:var(--tx); font-weight:700; }
+  @media (max-width:900px) { .layout { grid-template-columns:1fr; justify-items:center; } .phone-wrap { position:static; } .notes { width:100%; max-width:560px; } .top { flex-direction:column; } .controls { justify-content:flex-start; padding-top:0; max-width:none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <div>
+      <div class="eyebrow">BIIBIIAGENT · 分集批量下载</div>
+      <h1>分集批量下载 · 互动设计原型</h1>
+      <p class="lead">分集标题栏加入下载入口；点击进入多选模式，可全选或手动勾选分集，批量下载；离线下载列表里同一系列的剧集折叠到二级菜单。</p>
+    </div>
+    <div class="controls" id="controls">
+      <button class="ctrl" data-state="episodes">分集列表</button>
+      <button class="ctrl" data-state="select">多选模式</button>
+      <button class="ctrl" data-state="batch">批量设置</button>
+      <button class="ctrl on" data-state="downloads">离线列表</button>
+      <button class="ctrl" data-state="expanded">系列展开</button>
+      <button class="ctrl" id="themeBtn">深色</button>
+    </div>
+  </div>
+  <div class="layout">
+    <div class="phone-wrap"><div class="phone"><div class="screen" id="screen">
+      <div class="statusbar"><span>9:41</span><span class="sys"><span>▂▄▆█</span><span>5G</span><span class="batt"><i></i></span></span></div>
+
+      <!-- 分集列表 / 多选 / 批量 共用播放器上半屏与分集视图 -->
+      <div class="view" data-view="episodes">
+        <div class="video-top"><span class="vp-cover">🌿</span><span class="vp-title">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</span><span class="vp-dur">12:48</span></div>
+        <div class="player-tabs"><button class="ptab">简介</button><button class="ptab">评论</button><button class="ptab on">分集</button><button class="ptab">相关</button></div>
+        <div class="ep-head"><span class="ep-head-title">分集</span><button class="head-icon" id="openSelect" aria-label="下载分集"><svg class="he-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.8 11.2L12 15.4l4.2-4.2M5 19.5h14"/></svg></button></div>
+        <div class="ep-scroll">
+          <div class="ep-row current"><span class="ep-idx">01</span><div class="ep-main"><div class="ep-title">开场：为什么要做 4K 修复</div><div class="ep-sub"><span class="now">当前播放</span></div></div><span class="ep-dur">04:12</span></div>
+          <div class="ep-row"><span class="ep-idx">02</span><div class="ep-main"><div class="ep-title">准备工作与素材整理</div><div class="ep-sub">已看 1:30</div></div><span class="ep-dur">08:36</span></div>
+          <div class="ep-row"><span class="ep-idx">03</span><div class="ep-main"><div class="ep-title">基础修复：去噪与清晰度</div></div><span class="ep-dur">12:20</span></div>
+          <div class="ep-row"><span class="ep-idx">04</span><div class="ep-main"><div class="ep-title">调色：让旧照片有电影感</div></div><span class="ep-dur">10:48</span></div>
+          <div class="ep-row"><span class="ep-idx">05</span><div class="ep-main"><div class="ep-title">导出与批量处理</div></div><span class="ep-dur">07:52</span></div>
+          <div class="ep-row"><span class="ep-idx">06</span><div class="ep-main"><div class="ep-title">常见问题答疑</div></div><span class="ep-dur">06:15</span></div>
+        </div>
+      </div>
+
+      <div class="view" data-view="select">
+        <div class="video-top"><span class="vp-cover">🌿</span><span class="vp-title">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</span><span class="vp-dur">12:48</span></div>
+        <div class="player-tabs"><button class="ptab">简介</button><button class="ptab">评论</button><button class="ptab on">分集</button><button class="ptab">相关</button></div>
+        <div class="sel-head"><button class="sel-cancel" id="cancelSelect">取消</button><span class="sel-count">已选 <b id="selCount">3</b> 集</span><button class="sel-all" id="selectAll">全选</button><button class="sel-dl" id="goBatch">下载</button></div>
+        <div class="ep-scroll" id="selectList"></div>
+        <div class="sel-bar"><span>长按可连续选择</span><span>已选 <b id="selBarCount">3</b> 集 · 合计约 <b id="selSize">294 MB</b></span></div>
+      </div>
+
+      <div class="view sheet-view" data-view="batch">
+        <div class="video-top"><span class="vp-cover">🌿</span><span class="vp-title">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</span><span class="vp-dur">12:48</span></div>
+        <div class="player-tabs"><button class="ptab">简介</button><button class="ptab">评论</button><button class="ptab on">分集</button><button class="ptab">相关</button></div>
+        <div class="ep-head"><span class="ep-head-title">分集</span><button class="head-icon"><svg class="he-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.8 11.2L12 15.4l4.2-4.2M5 19.5h14"/></svg></button></div>
+        <div class="scrim" style="position:absolute;inset:0;"></div>
+        <div class="sheet">
+          <div class="grip"></div>
+          <div class="shead"><h3 class="stitle">批量下载</h3><div class="ssub">已选 3 集 · 预计共 294 MB · 后台自动排队下载</div></div>
+          <div class="sscroll" id="qlist">
+            <button class="quality selected" data-size="98"><span class="qname">1080P60 <span class="qbadge">当前</span></span><span class="qsize">约 294 MB</span><span class="qcheck"><svg class="he-ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg></span></button>
+            <button class="quality" data-size="72"><span class="qname">1080P+</span><span class="qsize">约 216 MB</span><span class="qcheck"><svg class="he-ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg></span></button>
+            <button class="quality" data-size="52"><span class="qname">1080P</span><span class="qsize">约 156 MB</span><span class="qcheck"><svg class="he-ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg></span></button>
+            <button class="quality" data-size="36"><span class="qname">720P60</span><span class="qsize">约 108 MB</span><span class="qcheck"><svg class="he-ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg></span></button>
+            <button class="quality" data-size="24"><span class="qname">720P</span><span class="qsize">约 72 MB</span><span class="qcheck"><svg class="he-ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></svg></span></button>
+            <button class="quality disabled" disabled style="opacity:.42"><span class="qname">4K 超清</span><span class="qsize">需大会员</span><span class="qcheck"></span></button>
+          </div>
+          <div class="sfoot"><button class="primary" id="startBatch">开始下载 3 集</button></div>
+        </div>
+      </div>
+
+      <div class="view dl-view" data-view="downloads">
+        <div class="dl-scroll" id="dlScroll">
+          <div class="series" id="seriesCard">
+            <div class="series-head" id="seriesHead">
+              <div class="scover">🌿<span class="stag">系列</span></div>
+              <div class="sinfo"><div class="stitle2">把旧照片修复成电影感 · 4K 修复工作流</div><div class="smeta">全 6 集 · 已下载 2 · <span class="run">1 集下载中 42%</span></div></div>
+              <svg class="schev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+            </div>
+            <div class="series-body">
+              <div class="sub-row"><div class="sub-cover">01</div><div class="sub-info"><div class="sub-title">开场：为什么要做 4K 修复</div><div class="sub-meta"><span class="done">已下载</span> · 1080P60 · 98 MB</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+              <div class="sub-row"><div class="sub-cover">02</div><div class="sub-info"><div class="sub-title">准备工作与素材整理</div><div class="sub-meta"><span class="done">已下载</span> · 1080P60 · 96 MB</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+              <div class="sub-row"><div class="sub-cover">03</div><div class="sub-info"><div class="sub-title">基础修复：去噪与清晰度</div><div class="sub-meta"><span class="run">下载中 42%</span> · 1080P60 · 3.2 MB/s</div><div class="sub-progress"><i></i></div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+              <div class="sub-row"><div class="sub-cover">04</div><div class="sub-info"><div class="sub-title">调色：让旧照片有电影感</div><div class="sub-meta">等待中 · 1080P60</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+            </div>
+          </div>
+          <div class="single-row"><div class="sub-cover" style="background:#F2EDE7">🧭</div><div class="sub-info"><div class="sub-title">从零搭一套自己的知识管理系统</div><div class="sub-meta"><span class="done">已下载</span> · 1080P+ · 132 MB</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+          <div class="empty-note">同一系列的分集折叠在一行里，点开二级菜单查看单集；单集视频直接平铺。</div>
+        </div>
+        <div class="lib-bar">
+          <div class="lib-grip"></div>
+          <div class="lib-row2">
+            <div class="lib-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.8v4.4l2.8 1.7"/></svg>稍后再看</div>
+            <div class="lib-item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.8 11.2L12 15.4l4.2-4.2M5 19.5h14"/></svg>离线下载</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 系列二级菜单：从离线列表点击系列卡进入 -->
+      <div class="view dl-view" data-view="series">
+        <div class="dl-scroll">
+          <div class="series-back">
+            <button class="series-back-btn" id="seriesBack" aria-label="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+            <div style="flex:1;min-width:0"><div class="series-title-main">把旧照片修复成电影感 · 4K 修复工作流</div><div class="series-sub-main">全 6 集 · 已下载 2 · 1 集下载中 42%</div></div>
+          </div>
+          <div class="series-menu">
+            <div class="sub-row"><div class="sub-cover">01</div><div class="sub-info"><div class="sub-title">开场：为什么要做 4K 修复</div><div class="sub-meta"><span class="done">已下载</span> · 1080P60 · 98 MB</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+            <div class="sub-row"><div class="sub-cover">02</div><div class="sub-info"><div class="sub-title">准备工作与素材整理</div><div class="sub-meta"><span class="done">已下载</span> · 1080P60 · 96 MB</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+            <div class="sub-row"><div class="sub-cover">03</div><div class="sub-info"><div class="sub-title">基础修复：去噪与清晰度</div><div class="sub-meta"><span class="run">下载中 42%</span> · 1080P60 · 3.2 MB/s</div><div class="sub-progress"><i></i></div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+            <div class="sub-row"><div class="sub-cover">04</div><div class="sub-info"><div class="sub-title">调色：让旧照片有电影感</div><div class="sub-meta">等待中 · 1080P60</div></div><button class="trash" aria-label="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7M10 10.5v5M14 10.5v5"/></svg></button></div>
+          </div>
+        </div>
+        <div class="lib-bar">
+          <div class="lib-grip"></div>
+          <div class="lib-row2">
+            <div class="lib-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.8v4.4l2.8 1.7"/></svg>稍后再看</div>
+            <div class="lib-item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.8 11.2L12 15.4l4.2-4.2M5 19.5h14"/></svg>离线下载</div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>
+
+    <div class="notes">
+      <div class="note-card"><h3>分集标题栏 · 多选模式</h3><ul class="note-list">
+        <li>普通状态：标题「分集」右侧一个下载图标按钮，和标题栏垂直居中。</li>
+        <li>点击下载图标进入多选模式：左侧「取消」，中间「已选 N 集」，右侧「全选」+ 粉色「下载」按钮。</li>
+        <li>每集左侧出现圆形勾选框；选中整行铺浅粉底，标题变主题粉；当前正在播放的集仍保留「当前播放」标记。</li>
+        <li>「全选」点一次选中当前视频全部分集，再点变成「取消全选」；底部状态条汇总已选数量与预计大小。</li>
+      </ul></div>
+      <div class="note-card"><h3>批量下载</h3><ul class="note-list">
+        <li>点「下载」弹出清晰度面板，显示「已选 N 集 · 预计共 XX MB」。</li>
+        <li>确认后返回分集列表并退出多选，选中分集按列表顺序进入下载队列；底部常驻前台服务通知。</li>
+        <li>分集行右侧会显示任务状态：<b>等待中 → 下载中 42% → 已下载</b>；同一个 cid 已下载时跳过。</li>
+        <li>同一时间只下载 1 个分集，其余排队；可在离线下载页暂停 / 继续 / 删除。</li>
+      </ul></div>
+      <div class="note-card"><h3>离线下载列表 · 系列折叠</h3><ul class="note-list">
+        <li>同一分集系列（同一 aid / 同一系列标题）的任务合并成一张系列卡：封面 + 系列名 + 「全 6 集 · 已下载 2 · 1 集下载中 42%」+ 展开箭头。</li>
+        <li>点击系列卡展开二级菜单，按分集顺序列出单集：封面、标题、状态、进度条；每行右侧只有垃圾桶按钮。</li>
+        <li>点击已完成单集直接播放；点击下载中 / 等待中单集切换暂停或继续；点击垃圾桶删除该集文件与快照。</li>
+        <li>不属于任何系列的单集视频保持平铺，不放进折叠卡。</li>
+      </ul></div>
+      <div class="note-card"><h3>统一视觉</h3><ul class="note-list">
+        <li>播放器分集页沿用现有白色面板与细线分隔；选中态只用浅粉底 + 粉色文字，不加新图标。</li>
+        <li>离线下载页保持无标题栏、顶部首页同款渐变模糊；底部切换条与首页 peek 同高（104dp + 导航栏）。</li>
+        <li>页面右侧的垃圾桶图标沿用现有线性图标，不加“播放”文字按钮，点击行即播放。</li>
+      </ul></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var screen=document.getElementById('screen');
+  var views=Array.prototype.slice.call(document.querySelectorAll('.view'));
+  var ctrls=Array.prototype.slice.call(document.querySelectorAll('#controls .ctrl[data-state]'));
+  var episodes=[{t:'开场：为什么要做 4K 修复',d:'04:12'},{t:'准备工作与素材整理',d:'08:36'},{t:'基础修复：去噪与清晰度',d:'12:20'},{t:'调色：让旧照片有电影感',d:'10:48'},{t:'导出与批量处理',d:'07:52'},{t:'常见问题答疑',d:'06:15'}];
+  var selected={0:true,1:true,2:true};
+  var selectList=document.getElementById('selectList');
+  function renderSelect(){
+    selectList.innerHTML='';
+    episodes.forEach(function(ep,i){
+      var row=document.createElement('div');
+      row.className='ep-row'+(selected[i]?' selected':'');
+      row.innerHTML='<span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span><span class="ep-idx">0'+(i+1)+'</span><div class="ep-main"><div class="ep-title">'+ep.t+'</div></div><span class="ep-dur">'+ep.d+'</span>';
+      row.addEventListener('click',function(ev){
+        if(ev.target.closest('.check')){ selected[i]=!selected[i]; }
+        else { selected[i]=!selected[i]; }
+        renderSelect();
+      });
+      selectList.appendChild(row);
+    });
+    var n=Object.keys(selected).filter(function(k){return selected[k];}).length;
+    document.getElementById('selCount').textContent=n;
+    document.getElementById('selBarCount').textContent=n;
+    document.getElementById('selSize').textContent=Math.round(n*98*0.98)+' MB';
+    var dl=document.getElementById('goBatch'); dl.textContent='下载'+(n?'('+n+')':''); dl.disabled=!n;
+    document.getElementById('selectAll').textContent=n===episodes.length?'取消全选':'全选';
+  }
+  function showState(s){
+    var target=s==='expanded'?'series':s;
+    views.forEach(function(v){v.classList.toggle('active',v.dataset.view===target);});
+    ctrls.forEach(function(b){b.classList.toggle('on',b.dataset.state===s);});
+    if(target==='select')renderSelect();
+  }
+  ctrls.forEach(function(b){b.addEventListener('click',function(){showState(b.dataset.state);});});
+  document.getElementById('openSelect').addEventListener('click',function(){showState('select');});
+  document.getElementById('cancelSelect').addEventListener('click',function(){showState('episodes');});
+  document.getElementById('selectAll').addEventListener('click',function(){var n=Object.keys(selected).filter(function(k){return selected[k];}).length;var all=n!==episodes.length;selected={};if(all)episodes.forEach(function(_,i){selected[i]=true;});renderSelect();});
+  document.getElementById('goBatch').addEventListener('click',function(){if(this.disabled)return;showState('batch');});
+  document.getElementById('qlist').addEventListener('click',function(e){var r=e.target.closest('.quality');if(!r||r.disabled)return;this.querySelectorAll('.quality').forEach(function(x){x.classList.remove('selected');});r.classList.add('selected');});
+  document.getElementById('startBatch').addEventListener('click',function(){showState('expanded');});
+  document.getElementById('seriesHead').addEventListener('click',function(){showState('expanded');});
+  document.getElementById('seriesBack').addEventListener('click',function(){showState('downloads');});
+  document.getElementById('themeBtn').addEventListener('click',function(){var d=screen.classList.toggle('dark');this.textContent=d?'浅色':'深色';this.classList.toggle('on',d);});
+})();
+</script>
+</body>
+</html>

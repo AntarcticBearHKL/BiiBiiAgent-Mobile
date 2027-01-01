@@ -100,6 +100,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private ContentScrollListener scrollListener;
     private final TextView shareLabel;
     private ImageView shareIcon;
+    private final ImageView downloadIcon;
+    private final TextView downloadLabel;
+    private final int actionNeutral;
+    private final VideoDownloadManager.Listener downloadListener;
     private final Runnable shareResetRunnable;
     private final LinearLayout stack;
     private float swipeDownX;
@@ -435,6 +439,51 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             headerBlur2 = headerBlur;
             headerLine2 = headerLine;
         }
+        LinearLayout downloadGroup = new LinearLayout(context);
+        downloadGroup.setOrientation(1);
+        downloadGroup.setGravity(17);
+        downloadGroup.setClipChildren(false);
+        this.actionNeutral = neutral;
+        this.downloadIcon = new ImageView(context);
+        this.downloadIcon.setImageResource(R.drawable.ic_nav_download);
+        this.downloadIcon.setColorFilter(neutral);
+        downloadGroup.addView(this.downloadIcon, new LinearLayout.LayoutParams(NativeTheme.dp(context, 24.0f), NativeTheme.dp(context, 24.0f)));
+        this.downloadLabel = new TextView(context);
+        this.downloadLabel.setText("下载");
+        this.downloadLabel.setTextColor(neutral);
+        this.downloadLabel.setTextSize(2, 11.0f);
+        this.downloadLabel.setTypeface(NativeTheme.titleTypeface());
+        this.downloadLabel.setGravity(17);
+        this.downloadLabel.setSingleLine(true);
+        LinearLayout.LayoutParams downloadLabelLp = new LinearLayout.LayoutParams(-2, -2);
+        downloadLabelLp.topMargin = NativeTheme.dp(context, 5.0f);
+        downloadGroup.addView(this.downloadLabel, downloadLabelLp);
+        downloadGroup.setOnClickListener(v -> {
+            Haptics.tap(v);
+            DownloadQualityDialog.show(context, item);
+        });
+        this.actionRow.addView(downloadGroup, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.downloadListener = new VideoDownloadManager.Listener() {
+            @Override
+            public void onDownloadsChanged() {
+                PlayerDetailView.this.updateDownloadAction();
+            }
+        };
+        addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                VideoDownloadManager manager = VideoDownloadManager.get();
+                if (manager != null) manager.addListener(downloadListener);
+                updateDownloadAction();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                VideoDownloadManager manager = VideoDownloadManager.get();
+                if (manager != null) manager.removeListener(downloadListener);
+            }
+        });
+        updateDownloadAction();
         this.shareLabel.setText("分享");
         this.shareLabel.setTextSize(2, 11.0f);
         this.shareLabel.setTypeface(NativeTheme.titleTypeface());
@@ -1800,9 +1849,39 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.ownerDeck.setFollowState(mid, followed);
     }
 
+    private void updateDownloadAction() {
+        if (this.downloadLabel == null || this.downloadIcon == null) return;
+        VideoDownloadManager manager = VideoDownloadManager.get();
+        VideoDownloadManager.Task task = manager == null ? null : manager.taskFor(this.item.bvid, this.item.cid);
+        boolean dark = NativeTheme.isDark(this.context);
+        int accent = dark ? 0xFFFF8FB0 : 0xFFD6336C;
+        String text = "下载";
+        int color = this.actionNeutral;
+        if (task != null) {
+            if (task.isDone()) {
+                text = "已下载";
+                color = accent;
+            } else if ("paused".equals(task.status)) {
+                text = "已暂停";
+                color = this.actionNeutral;
+            } else if ("failed".equals(task.status)) {
+                text = "重试";
+                color = accent;
+            } else {
+                text = "下载中";
+                color = accent;
+            }
+        }
+        this.downloadLabel.setText(text);
+        this.downloadLabel.setTextColor(color);
+        this.downloadIcon.setColorFilter(color);
+    }
+
     void destroy() {
         this.destroyed = true;
         FollowStore.removeListener(this);
+        VideoDownloadManager manager = VideoDownloadManager.get();
+        if (manager != null) manager.removeListener(this.downloadListener);
         this.descSkeleton.stop();
         this.latestSkeleton.stop();
         this.popularSkeleton.stop();

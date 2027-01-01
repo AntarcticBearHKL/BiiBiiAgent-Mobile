@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频下载 · 极简设计原型</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --page: #F4F2F3; --panel: #FFFFFF; --tx: #17191E; --tx2: #5F636C; --tx3: #989CA5;
+    --line: #ECEDF0; --pink: #FB7299; --accent: #D6336C;
+  }
+  html { background: var(--page); }
+  body { margin: 0; background: var(--page); color: var(--tx); font-family: "Alibaba PuHuiTi 3.0", "PuHui", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 34px 28px 54px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 24px; }
+  .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; color: var(--pink); margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.35; letter-spacing: -.02em; font-weight: 700; }
+  .lead { margin: 10px 0 0; max-width: 690px; font-size: 14.5px; line-height: 1.75; color: var(--tx2); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: none; padding-top: 22px; max-width: 460px; }
+  .ctrl { height: 34px; padding: 0 13px; border-radius: 17px; border: 1px solid var(--line); background: var(--panel); color: var(--tx2); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: border-color .18s, color .18s, background .18s, transform .12s; }
+  .ctrl:hover { border-color: var(--pink); color: var(--tx); }
+  .ctrl:active { transform: scale(.97); }
+  .ctrl.on { background: #FFECF1; border-color: transparent; color: #D6336C; }
+  .ctrl svg { width: 14px; height: 14px; }
+
+  .layout { display: grid; grid-template-columns: 390px minmax(320px, 1fr); gap: 34px; align-items: start; }
+  .phone-wrap { position: sticky; top: 22px; width: 390px; }
+  .phone { background: #19191C; border-radius: 50px; padding: 10px; }
+  .screen { --bg: #FFFFFF; --sheet: #FFFFFF; --tx: #17191E; --tx2: #5F636C; --tx3: #989CA5; --ln: #ECEDF0; --chip: #F3F4F6; --softPink: #FFECF1; --softPinkPressed: #FFDFE8; --accent: #D6336C; --pink: #FB7299; --grip: #D5D8DE; --media: #F6F7F9; --scrim: rgba(10, 12, 16, .36); position: relative; width: 100%; height: 844px; border-radius: 40px; overflow: hidden; background: var(--bg); color: var(--tx); transition: background .22s ease; }
+  .screen.dark { --bg: #000000; --sheet: #0D0D0F; --tx: #F4F5F7; --tx2: #B4B7BF; --tx3: #777B84; --ln: #24252A; --chip: #1A1B1F; --softPink: #2B1A21; --softPinkPressed: #38202A; --accent: #FF8FB0; --pink: #FB7299; --grip: #3A3C42; --media: #17181C; --scrim: rgba(0, 0, 0, .58); }
+  .screen button { color: inherit; }
+
+  .statusbar { position: absolute; left: 0; right: 0; top: 0; height: 34px; padding: 7px 22px 0; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; letter-spacing: .01em; z-index: 20; pointer-events: none; }
+  .sys { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; }
+  .sig { font-size: 10px; letter-spacing: -1px; }
+  .batt { position: relative; width: 20px; height: 10px; border: 1.4px solid currentColor; border-radius: 3px; display: inline-block; }
+  .batt::after { content: ""; position: absolute; right: -3px; top: 2px; width: 2px; height: 4px; border-radius: 0 1px 1px 0; background: currentColor; opacity: .7; }
+  .batt i { position: absolute; left: 1.5px; top: 1.5px; bottom: 1.5px; width: 12px; border-radius: 1px; background: currentColor; }
+
+  .view { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--bg); }
+  .view.active { display: flex; }
+
+  /* icons */
+  .ic { width: 22px; height: 22px; display: block; }
+  .ic.sm { width: 16px; height: 16px; }
+  .ic.lg { width: 26px; height: 26px; }
+
+  /* ---------- detail page ---------- */
+  .topnav { height: 90px; flex: none; padding: 36px 12px 0; display: flex; align-items: center; justify-content: space-between; }
+  .topnav .navtitle { font-size: 14px; font-weight: 700; }
+  .icon-btn { width: 36px; height: 36px; border: 0; background: transparent; display: grid; place-items: center; border-radius: 18px; cursor: pointer; padding: 0; }
+  .icon-btn:active { background: var(--chip); }
+  .poster { margin: 0 16px; aspect-ratio: 16 / 9; border-radius: 16px; background: #E9F0EC; position: relative; overflow: hidden; display: grid; place-items: center; flex: none; }
+  .screen.dark .poster { background: #131B17; }
+  .poster .ph-mark { font-size: 44px; line-height: 1; opacity: .88; }
+  .poster .dur { position: absolute; right: 9px; bottom: 8px; height: 20px; padding: 0 6px; border-radius: 6px; background: rgba(10, 14, 18, .64); color: #fff; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
+  .poster .cover-tag { position: absolute; left: 9px; top: 9px; height: 20px; padding: 0 7px; border-radius: 6px; background: rgba(255, 255, 255, .72); color: #1D3A2D; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; }
+  .detail-body { padding: 14px 18px 0; overflow-y: auto; scrollbar-width: none; }
+  .detail-body::-webkit-scrollbar { display: none; }
+  .detail-title { margin: 0; font-size: 18px; line-height: 1.48; font-weight: 700; letter-spacing: -.01em; }
+  .detail-meta { margin-top: 7px; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .dot { width: 2.5px; height: 2.5px; border-radius: 50%; background: currentColor; opacity: .6; display: inline-block; }
+  .hairline { height: 1px; background: var(--ln); margin: 14px 0; }
+  .owner-row { display: flex; align-items: center; gap: 11px; }
+  .avatar { width: 42px; height: 42px; border-radius: 50%; background: #EEF2EF; border: 1px solid var(--ln); display: grid; place-items: center; font-size: 18px; flex: none; }
+  .screen.dark .avatar { background: #18201C; }
+  .owner-info { flex: 1; min-width: 0; }
+  .owner-name { font-size: 14px; font-weight: 700; }
+  .owner-sign { margin-top: 3px; font-size: 11px; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .follow-pill { height: 30px; padding: 0 14px; border-radius: 15px; border: 0; background: var(--softPink); color: var(--accent) !important; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .action-card { margin-top: 18px; border: 1px solid var(--ln); border-radius: 16px; background: var(--bg); display: grid; grid-template-columns: repeat(5, 1fr); padding: 12px 4px 10px; }
+  .act { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; cursor: pointer; color: var(--tx2) !important; min-width: 0; }
+  .act .act-ic { width: 26px; height: 26px; display: grid; place-items: center; position: relative; }
+  .act .label { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .act.download .act-ic { color: var(--tx2); }
+  .act.download .label { color: var(--tx2); }
+  .act.download .ring { position: absolute; inset: -1px; transform: rotate(-90deg); display: none; }
+  .act.download.busy .ring { display: block; }
+  .act.download.busy .ic { width: 14px; height: 14px; }
+  .act.download.active { color: var(--accent) !important; }
+  .act.download.active .label { color: var(--accent); }
+  .detail-tip { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--media); color: var(--tx2); font-size: 12px; line-height: 1.65; }
+  .detail-tip b { color: var(--tx); font-weight: 700; }
+
+  /* ---------- bottom sheets ---------- */
+  .sheet-view { background: transparent; }
+  .scrim { position: absolute; inset: 0; background: var(--scrim); }
+  .sheet { position: relative; margin-top: auto; width: 100%; max-height: 84%; background: var(--sheet); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 10px; }
+  .grip { width: 36px; height: 4px; border-radius: 2px; background: var(--grip); margin: 9px auto 4px; flex: none; }
+  .sheet-head { flex: none; padding: 8px 20px 0; display: flex; align-items: center; gap: 10px; }
+  .sheet-title { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; flex: 1; }
+  .sheet-close { width: 32px; height: 32px; border: 0; border-radius: 16px; background: var(--chip); color: var(--tx2) !important; display: grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
+  .sheet-close .ic { width: 15px; height: 15px; }
+  .sheet-sub { flex: none; padding: 5px 20px 0; font-size: 12px; line-height: 1.5; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 20px 8px; scrollbar-width: none; }
+  .sheet-scroll::-webkit-scrollbar { display: none; }
+  .row-btn { width: 100%; height: 50px; border: 0; border-bottom: 1px solid var(--ln); background: transparent; display: flex; align-items: center; gap: 8px; padding: 0 2px; cursor: pointer; text-align: left; }
+  .row-btn .rlabel { font-size: 14px; font-weight: 600; color: var(--tx); }
+  .row-btn .rval { margin-left: auto; font-size: 12px; color: var(--tx2); font-variant-numeric: tabular-nums; }
+  .row-btn .chev { color: var(--tx3); }
+  .sec-label { padding: 14px 2px 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; color: var(--tx3); }
+  .quality { width: 100%; height: 46px; border: 0; background: transparent; display: flex; align-items: center; gap: 10px; padding: 0 8px; margin: 1px 0; border-radius: 12px; cursor: pointer; text-align: left; transition: background .15s; }
+  .quality:active { background: var(--chip); }
+  .quality.selected { background: var(--softPink); }
+  .quality.disabled { opacity: .42; cursor: default; }
+  .q-name { font-size: 14px; font-weight: 600; color: var(--tx); display: inline-flex; align-items: center; gap: 6px; }
+  .quality.selected .q-name { color: var(--accent); }
+  .q-badge { height: 18px; padding: 0 6px; border-radius: 5px; background: var(--bg); color: var(--accent); font-size: 9.5px; font-weight: 700; display: inline-flex; align-items: center; }
+  .quality.selected .q-badge { background: rgba(255, 255, 255, .7); }
+  .screen.dark .quality.selected .q-badge { background: rgba(0, 0, 0, .25); }
+  .q-size { margin-left: auto; font-size: 11.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .q-check { width: 20px; height: 20px; flex: none; display: grid; place-items: center; color: transparent; }
+  .quality.selected .q-check { color: var(--pink); }
+  .q-lock { color: var(--tx3); display: inline-flex; align-items: center; }
+  .switch-row { margin-top: 10px; height: 52px; display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--ln); }
+  .switch-info { flex: 1; min-width: 0; }
+  .switch-title { font-size: 14px; font-weight: 600; }
+  .switch-desc { margin-top: 2px; font-size: 11px; color: var(--tx3); }
+  .switch { width: 44px; height: 26px; border-radius: 13px; background: var(--chip); position: relative; flex: none; cursor: pointer; transition: background .18s; border: 0; padding: 0; }
+  .switch::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: transform .18s; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  .switch.on { background: var(--pink); }
+  .switch.on::after { transform: translateX(18px); }
+  .sheet-foot { flex: none; padding: 8px 20px 14px; }
+  .primary { width: 100%; height: 48px; border: 0; border-radius: 15px; background: var(--pink); color: #fff !important; font-size: 14px; font-weight: 700; letter-spacing: .01em; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .primary:active { background: #F0648B; }
+  .ghost { width: 100%; height: 46px; border: 1px solid var(--ln); border-radius: 14px; background: var(--bg); color: var(--tx) !important; font-size: 13.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .ghost:active { background: var(--chip); }
+  .text-btn { width: 100%; border: 0; background: transparent; padding: 12px 0 4px; font-size: 12.5px; font-weight: 600; color: var(--tx2) !important; cursor: pointer; }
+  .text-btn.danger { color: var(--accent) !important; }
+
+  /* ---------- downloading sheet ---------- */
+  .task-sheet { max-height: 76%; }
+  .task-sheet .sheet-head { padding-bottom: 4px; }
+  .task-body { padding: 14px 20px 0; }
+  .task-video { display: flex; align-items: flex-start; gap: 12px; }
+  .mini-cover { width: 124px; height: 70px; border-radius: 10px; background: #E9F0EC; position: relative; overflow: hidden; display: grid; place-items: center; flex: none; font-size: 26px; }
+  .screen.dark .mini-cover { background: #131B17; }
+  .mini-cover .mc-dur { position: absolute; right: 5px; bottom: 4px; height: 17px; padding: 0 5px; border-radius: 5px; background: rgba(8, 12, 18, .64); color: #fff; font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; }
+  .task-info { flex: 1; min-width: 0; }
+  .task-name { font-size: 14px; line-height: 1.45; font-weight: 600; letter-spacing: .005em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .task-sub { margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .quality-tag { height: 19px; padding: 0 6px; border-radius: 5px; background: var(--softPink); color: var(--accent); font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; }
+  .progress-box { margin-top: 24px; }
+  .bar { height: 4px; border-radius: 2px; background: var(--ln); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 42%; border-radius: 2px; background: var(--pink); transition: width .4s linear; }
+  .progress-meta { margin-top: 9px; display: flex; align-items: baseline; gap: 8px; font-size: 11.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .progress-meta .pct { font-size: 22px; font-weight: 700; color: var(--tx); letter-spacing: -.02em; }
+  .progress-meta .eta { margin-left: auto; }
+  .task-actions { padding: 22px 20px 4px; display: flex; flex-direction: column; gap: 8px; }
+  .task-actions .text-btn { padding-top: 8px; }
+
+  /* ---------- done sheet ---------- */
+  .done-sheet { max-height: 72%; }
+  .done-body { padding: 12px 20px 0; display: flex; flex-direction: column; align-items: center; }
+  .done-mark { width: 46px; height: 46px; border-radius: 50%; background: var(--softPink); color: var(--pink); display: grid; place-items: center; margin-top: 4px; }
+  .done-mark .ic { width: 22px; height: 22px; }
+  .done-title { margin: 12px 0 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .done-sub { margin-top: 5px; font-size: 12px; color: var(--tx3); text-align: center; line-height: 1.55; }
+  .done-card { width: 100%; margin-top: 18px; display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ln); border-bottom: 1px solid var(--ln); text-align: left; }
+  .done-card .mini-cover { width: 118px; height: 66px; }
+  .done-actions { width: 100%; padding: 14px 0 0; display: flex; flex-direction: column; gap: 9px; }
+
+  /* ---------- library page ---------- */
+  .library-view { padding-top: 34px; }
+  .lib-head { flex: none; padding: 10px 12px 0; display: flex; align-items: center; gap: 4px; }
+  .lib-head h2 { margin: 0; font-size: 22px; line-height: 32px; font-weight: 700; letter-spacing: -.02em; flex: 1; }
+  .lib-edit { border: 0; background: transparent; padding: 0 10px; height: 36px; font-size: 12.5px; font-weight: 600; color: var(--tx2) !important; cursor: pointer; }
+  .lib-summary { flex: none; padding: 4px 20px 8px 20px; font-size: 11.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .lib-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 30px; scrollbar-width: none; }
+  .lib-scroll::-webkit-scrollbar { display: none; }
+  .lib-sec { padding: 14px 2px 4px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; color: var(--tx3); }
+  .lib-row { display: flex; align-items: flex-start; gap: 11px; padding: 12px 0 13px; border-bottom: 1px solid var(--ln); }
+  .lib-row:last-of-type { border-bottom: 0; }
+  .lib-cover { width: 128px; height: 72px; border-radius: 10px; position: relative; overflow: hidden; flex: none; display: grid; place-items: center; font-size: 26px; }
+  .lib-cover .mc-dur { position: absolute; right: 5px; bottom: 4px; height: 17px; padding: 0 5px; border-radius: 5px; background: rgba(8, 12, 18, .64); color: #fff; font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; }
+  .lib-info { flex: 1; min-width: 0; }
+  .lib-title { font-size: 13.5px; line-height: 1.45; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .lib-meta { margin-top: 5px; font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; }
+  .lib-mini-bar { margin-top: 7px; height: 3px; border-radius: 2px; background: var(--ln); overflow: hidden; }
+  .lib-mini-bar i { display: block; width: 42%; height: 100%; border-radius: 2px; background: var(--pink); }
+  .lib-action { flex: none; align-self: center; border: 0; background: transparent; padding: 6px 0 6px 4px; font-size: 12px; font-weight: 700; color: var(--tx2) !important; cursor: pointer; white-space: nowrap; }
+  .lib-action.accent { color: var(--accent) !important; }
+  .lib-note { margin: 18px 2px 0; padding-top: 14px; border-top: 1px solid var(--ln); font-size: 11px; line-height: 1.65; color: var(--tx3); }
+  .lib-empty { display: none; padding: 80px 20px 0; text-align: center; }
+  .lib-empty .le-ic { width: 50px; height: 50px; border-radius: 50%; background: var(--chip); color: var(--tx3); display: inline-grid; place-items: center; margin-bottom: 14px; }
+  .lib-empty .le-title { font-size: 14px; font-weight: 600; }
+  .lib-empty .le-sub { margin-top: 5px; font-size: 11.5px; color: var(--tx3); }
+
+  /* ---------- right notes ---------- */
+  .notes { display: flex; flex-direction: column; gap: 14px; }
+  .note-card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; }
+  .note-card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+  .note-card p { margin: 0; font-size: 13px; line-height: 1.75; color: var(--tx2); }
+  .note-card p + p { margin-top: 6px; }
+  .note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .note-list li { position: relative; padding-left: 18px; font-size: 13px; line-height: 1.68; color: var(--tx2); }
+  .note-list li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--pink); }
+  .note-list b { color: var(--tx); font-weight: 700; }
+  .flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+  .flow li { display: flex; gap: 12px; padding: 0 0 14px; position: relative; font-size: 13px; line-height: 1.62; color: var(--tx2); }
+  .flow li:last-child { padding-bottom: 0; }
+  .flow .num { width: 22px; height: 22px; border-radius: 50%; background: var(--tx); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; flex: none; margin-top: 0; font-variant-numeric: tabular-nums; }
+  .flow .ft { flex: 1; }
+  .flow b { color: var(--tx); font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { height: 24px; padding: 0 9px; border-radius: 12px; background: #F3F4F6; color: #5F636C; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; }
+  .chip.pink { background: #FFECF1; color: #D6336C; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; justify-items: center; }
+    .phone-wrap { position: static; }
+    .notes { width: 100%; max-width: 560px; }
+    .top { flex-direction: column; }
+    .controls { justify-content: flex-start; padding-top: 0; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-like" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 10.8V20H4.8A1.3 1.3 0 0 1 3.5 18.7v-6.6A1.3 1.3 0 0 1 4.8 10.8h2.7zM7.5 10.8l3.7-6.4a1.6 1.6 0 0 1 2.9 1.2l-.8 4h5.2a1.8 1.8 0 0 1 1.8 2.2l-1.2 5.9A2 2 0 0 1 17.2 20H7.5"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.2 7.5v9M9.2 7.5h3.2a2.2 2.2 0 0 1 0 4.4H9.2M9.2 11.9h3.6a2.2 2.2 0 0 1 0 4.4H9.2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.6l-5 2.6.9-5.6-4-3.9 5.6-.8z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5V4M8.2 7.5L12 3.8l3.8 3.7M5 13.5v4.7A1.8 1.8 0 0 0 6.8 20h10.4a1.8 1.8 0 0 0 1.8-1.8v-4.7"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.8 11.2L12 15.4l4.2-4.2M5 19.5h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.5l4.2 4.2 8.8-9.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="top">
+    <div>
+      <div class="eyebrow">BIIBIIAGENT · 视频下载</div>
+      <h1>视频下载 · 极简设计原型</h1>
+      <p class="lead">入口放在视频详情的操作栏第 5 项；下载、暂停、完成都在同一个底部面板里完成。纯白面、细线图标、粉色只用于选中与主操作。</p>
+    </div>
+    <div class="controls" id="stateControls">
+      <button class="ctrl" data-state="detail">详情页</button>
+      <button class="ctrl on" data-state="select">下载设置</button>
+      <button class="ctrl" data-state="downloading">下载中</button>
+      <button class="ctrl" data-state="done">已完成</button>
+      <button class="ctrl" data-state="library">离线列表</button>
+      <button class="ctrl" id="themeBtn">深色</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="screen" id="screen">
+          <div class="statusbar"><span>9:41</span><span class="sys"><span class="sig">▂▄▆█</span><span>5G</span><span class="batt"><i></i></span></span></div>
+
+          <!-- ============ 1. 视频详情页 ============ -->
+          <div class="view detail-view active" data-view="detail">
+            <div class="topnav">
+              <button class="icon-btn" aria-label="返回"><svg class="ic"><use href="#i-back"/></svg></button>
+              <span class="navtitle">视频详情</span>
+              <button class="icon-btn" aria-label="更多"><svg class="ic sm"><use href="#i-more"/></svg></button>
+            </div>
+            <div class="poster">
+              <span class="cover-tag">4K 修复</span>
+              <span class="ph-mark">🌿</span>
+              <span class="dur">12:48</span>
+            </div>
+            <div class="detail-body">
+              <h2 class="detail-title">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</h2>
+              <div class="detail-meta"><span>126.8 万播放</span><span class="dot"></span><span>3421 弹幕</span><span class="dot"></span><span>2027-01-01</span></div>
+              <div class="hairline"></div>
+              <div class="owner-row">
+                <div class="avatar">🌿</div>
+                <div class="owner-info"><div class="owner-name">张墨林</div><div class="owner-sign">记录修复过程，也分享一些顺手的小工具</div></div>
+                <button class="follow-pill">关注</button>
+              </div>
+              <div class="action-card">
+                <button class="act"><span class="act-ic"><svg class="ic"><use href="#i-like"/></svg></span><span class="label">点赞</span></button>
+                <button class="act"><span class="act-ic"><svg class="ic"><use href="#i-coin"/></svg></span><span class="label">投币</span></button>
+                <button class="act"><span class="act-ic"><svg class="ic"><use href="#i-star"/></svg></span><span class="label">收藏</span></button>
+                <button class="act"><span class="act-ic"><svg class="ic"><use href="#i-share"/></svg></span><span class="label">分享</span></button>
+                <button class="act download" id="entryDownload"><span class="act-ic"><svg class="ic"><use href="#i-download"/></svg></span><span class="label">下载</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 2. 下载设置 ============ -->
+          <div class="view sheet-view" data-view="select">
+            <div class="scrim" data-close></div>
+            <div class="sheet">
+              <div class="grip"></div>
+              <div class="sheet-head">
+                <h3 class="sheet-title">下载视频</h3>
+                <button class="sheet-close" data-close aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+              </div>
+              <div class="sheet-sub">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</div>
+              <div class="sheet-scroll">
+                <button class="row-btn">
+                  <span class="rlabel">分P</span>
+                  <span class="rval">P1 · 共 3 P</span>
+                  <svg class="ic sm chev"><use href="#i-chev"/></svg>
+                </button>
+                <div class="sec-label">清晰度</div>
+                <div id="qualityList">
+                  <button class="quality selected" data-size="186.4" data-label="1080P60">
+                    <span class="q-name">1080P60 <span class="q-badge">当前</span></span>
+                    <span class="q-size">186.4 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality" data-size="132.1" data-label="1080P+">
+                    <span class="q-name">1080P+</span>
+                    <span class="q-size">132.1 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality" data-size="96.8" data-label="1080P">
+                    <span class="q-name">1080P</span>
+                    <span class="q-size">96.8 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality" data-size="68.2" data-label="720P60">
+                    <span class="q-name">720P60</span>
+                    <span class="q-size">68.2 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality" data-size="42.6" data-label="720P">
+                    <span class="q-name">720P</span>
+                    <span class="q-size">42.6 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality" data-size="24.3" data-label="480P">
+                    <span class="q-name">480P</span>
+                    <span class="q-size">24.3 MB</span>
+                    <span class="q-check"><svg class="ic sm"><use href="#i-check"/></svg></span>
+                  </button>
+                  <button class="quality disabled" disabled>
+                    <span class="q-name">4K 超清 <span class="q-lock"><svg class="ic sm"><use href="#i-lock"/></svg></span></span>
+                    <span class="q-size">需大会员</span>
+                    <span class="q-check"></span>
+                  </button>
+                </div>
+                <div class="switch-row">
+                  <div class="switch-info">
+                    <div class="switch-title">仅 Wi-Fi 下载</div>
+                    <div class="switch-desc">移动网络下自动暂停，连上 Wi-Fi 后继续</div>
+                  </div>
+                  <button class="switch on" id="wifiSwitch" aria-label="仅 Wi-Fi 下载"></button>
+                </div>
+              </div>
+              <div class="sheet-foot">
+                <button class="primary" id="startBtn">开始下载 · 186.4 MB</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 3. 下载中 ============ -->
+          <div class="view sheet-view" data-view="downloading">
+            <div class="scrim" data-close></div>
+            <div class="sheet task-sheet">
+              <div class="grip"></div>
+              <div class="sheet-head">
+                <h3 class="sheet-title">正在下载</h3>
+                <button class="sheet-close" data-close aria-label="收起"><svg class="ic"><use href="#i-close"/></svg></button>
+              </div>
+              <div class="task-body">
+                <div class="task-video">
+                  <div class="mini-cover">🌿<span class="mc-dur">12:48</span></div>
+                  <div class="task-info">
+                    <div class="task-name">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</div>
+                    <div class="task-sub"><span class="quality-tag" id="taskQuality">1080P60</span><span>P1 · 视频 + 音频</span></div>
+                  </div>
+                </div>
+                <div class="progress-box">
+                  <div class="bar"><i id="barFill"></i></div>
+                  <div class="progress-meta">
+                    <span class="pct" id="pctText">42%</span>
+                    <span id="speedText">3.2 MB/s</span>
+                    <span class="eta" id="etaText">剩余 1:18</span>
+                  </div>
+                </div>
+              </div>
+              <div class="task-actions">
+                <button class="ghost" id="pauseBtn">暂停下载</button>
+                <button class="text-btn danger" id="cancelBtn">取消下载</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 4. 下载完成 ============ -->
+          <div class="view sheet-view" data-view="done">
+            <div class="scrim" data-close></div>
+            <div class="sheet done-sheet">
+              <div class="grip"></div>
+              <div class="done-body">
+                <div class="done-mark"><svg class="ic"><use href="#i-check"/></svg></div>
+                <h3 class="done-title">下载完成</h3>
+                <div class="done-sub">已保存到离线视频，无网络也能播放</div>
+                <div class="done-card">
+                  <div class="mini-cover">🌿<span class="mc-dur">12:48</span></div>
+                  <div class="task-info">
+                    <div class="task-name">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</div>
+                    <div class="task-sub"><span class="quality-tag">1080P60</span><span>186.4 MB · P1</span></div>
+                  </div>
+                </div>
+                <div class="done-actions">
+                  <button class="primary" id="playBtn"><svg class="ic sm"><use href="#i-play"/></svg>播放视频</button>
+                  <button class="ghost" id="viewAllBtn">查看全部下载</button>
+                  <button class="text-btn danger" id="deleteBtn">删除下载</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============ 5. 离线下载列表 ============ -->
+          <div class="view library-view" data-view="library">
+            <div class="lib-head">
+              <button class="icon-btn" id="libBack" aria-label="返回"><svg class="ic"><use href="#i-back"/></svg></button>
+              <h2>离线下载</h2>
+              <button class="lib-edit">编辑</button>
+            </div>
+            <div class="lib-summary">3 个任务 · 共 415.4 MB</div>
+            <div class="lib-scroll" id="libList">
+              <div class="lib-sec">下载中</div>
+              <div class="lib-row">
+                <div class="lib-cover" style="background:#E9F0EC">🌿<span class="mc-dur">12:48</span></div>
+                <div class="lib-info">
+                  <div class="lib-title">把旧照片修复成电影感：一套真正能落地的 4K 修复工作流</div>
+                  <div class="lib-meta"><span>1080P60</span><span class="dot"></span><span>42% · 3.2 MB/s</span></div>
+                  <div class="lib-mini-bar"><i></i></div>
+                </div>
+                <button class="lib-action">暂停</button>
+              </div>
+              <div class="lib-sec">已完成</div>
+              <div class="lib-row">
+                <div class="lib-cover" style="background:#F2EDE7">🧭<span class="mc-dur">18:32</span></div>
+                <div class="lib-info">
+                  <div class="lib-title">从零搭一套自己的知识管理系统：不折腾、能坚持的版本</div>
+                  <div class="lib-meta"><span>1080P+</span><span class="dot"></span><span>132.1 MB</span></div>
+                </div>
+                <button class="lib-action accent">播放</button>
+              </div>
+              <div class="lib-row">
+                <div class="lib-cover" style="background:#EDEFF5">🎧<span class="mc-dur">09:16</span></div>
+                <div class="lib-info">
+                  <div class="lib-title">为什么你的剪辑总是不够顺？拆解 6 个最容易被忽略的细节</div>
+                  <div class="lib-meta"><span>1080P</span><span class="dot"></span><span>96.8 MB</span></div>
+                </div>
+                <button class="lib-action accent">播放</button>
+              </div>
+              <div class="lib-note">离线视频保存在应用专属空间，清理缓存不会删除；删除任务时会同步移除视频文件。</div>
+            </div>
+            <div class="lib-empty" id="libEmpty">
+              <div class="le-ic"><svg class="ic lg"><use href="#i-download"/></svg></div>
+              <div class="le-title">还没有离线视频</div>
+              <div class="le-sub">在视频详情页点击下载，离线也能看</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div class="note-card">
+        <h3>入口与状态</h3>
+        <ul class="note-list">
+          <li>视频详情操作栏新增第 5 项 <b>下载</b>，和点赞 / 投币 / 收藏 / 分享同一套图标与文字规格。</li>
+          <li><b>未下载</b>：灰色下载图标 +「下载」；点击打开下载设置面板。</li>
+          <li><b>下载中</b>：图标变为细线进度环 + 中间暂停符号，下方显示百分比；点击回到下载中面板。</li>
+          <li><b>已暂停</b>：进度环保留，下方显示「已暂停」；点击可继续。</li>
+          <li><b>已完成</b>：图标变为勾选，文字「已下载」使用主题粉；点击打开完成面板。</li>
+        </ul>
+      </div>
+
+      <div class="note-card">
+        <h3>交互流程</h3>
+        <ol class="flow">
+          <li><span class="num">1</span><span class="ft"><b>点下载</b>：弹出底部面板，先拉取 playurl 可用档位，只展示当前账号真正能用的清晰度。</span></li>
+          <li><span class="num">2</span><span class="ft"><b>选清晰度</b>：每行给出预计大小；选中项使用浅粉底 + 粉色文字；大会员 / 不可用档位置灰并标注原因。</span></li>
+          <li><span class="num">3</span><span class="ft"><b>分P</b>：普通单 P 视频不显示该行；多 P 视频显示当前分P，点击进入选择。</span></li>
+          <li><span class="num">4</span><span class="ft"><b>开始下载</b>：面板切换到进度状态，关闭面板不打断任务；进度显示百分比、速度、剩余时间。</span></li>
+          <li><span class="num">5</span><span class="ft"><b>暂停 / 恢复 / 取消</b>：暂停保留已下载片段；取消二次确认后删除片段。</span></li>
+          <li><span class="num">6</span><span class="ft"><b>完成</b>：提示一次「下载完成」，状态变为已下载；面板提供播放、查看全部下载、删除。</span></li>
+        </ol>
+      </div>
+
+      <div class="note-card">
+        <h3>下载与播放逻辑</h3>
+        <ul class="note-list">
+          <li><b>取流</b>：用现有 playurl / DASH 接口拿到视频轨与音频轨，按所选清晰度与编码（优先 AVC / HEVC，兼容优先）确定下载地址。</li>
+          <li><b>下载</b>：前台单任务 + 后台队列，视频轨、音频轨并发分块下载到应用私有目录 <b>filesDir/offline/&lt;id&gt;/</b>；不放在 cacheDir，避免被「清理缓存」或系统清缓存误删。</li>
+          <li><b>文件</b>：每项保存 <b>video.m4s、audio.m4s、cover.jpg、manifest.json</b>（标题、UP、时长、清晰度、大小、bvid / cid、字幕轨道信息）。</li>
+          <li><b>播放</b>：检测到本地 manifest 时优先走本地代理 / 本地合并播放，无网也能播；切清晰度时提示切换会重新下载。</li>
+          <li><b>断点续传</b>：分块写入并记录偏移，暂停、切后台、失败重试后继续；任务完成后校验文件大小与可读性再标记完成。</li>
+          <li><b>网络</b>：「仅 Wi-Fi 下载」默认开启；进入移动网络自动暂停，恢复 Wi-Fi 后继续；用户关闭开关则允许移动网络下载并提示流量消耗。</li>
+        </ul>
+      </div>
+
+      <div class="note-card">
+        <h3>离线列表</h3>
+        <ul class="note-list">
+          <li>入口：设置 → 系统与帮助 → <b>离线下载</b>；完成面板的「查看全部下载」也可跳转。</li>
+          <li>列表分「下载中」和「已完成」；行内展示封面、标题、清晰度、大小 / 进度、暂停或播放。</li>
+          <li>点击下载中行打开进度面板；点击已完成行直接播放；「编辑」进入删除管理，删除时同步移除本地文件与索引。</li>
+          <li>底部说明：离线视频保存在应用专属空间，清理缓存不会删除。</li>
+        </ul>
+        <div class="chips"><span class="chip pink">纯白 / 纯黑面</span><span class="chip">1px 细线</span><span class="chip">粉色仅用于主操作</span><span class="chip">无渐变 / 无毛玻璃</span><span class="chip">28dp 顶圆角</span></div>
+      </div>
+
+      <div class="note-card">
+        <h3>边界与异常</h3>
+        <ul class="note-list">
+          <li>版权 / 付费 / 仅大会员内容：不可下载的档位置灰并标注原因，不提供绕过入口。</li>
+          <li>存储不足：开始前提示所需空间，下载中不足则暂停并保留已下载片段。</li>
+          <li>重复下载：同 bvid + cid + 清晰度已存在时直接提示「已下载」，改为切换清晰度或删除重下。</li>
+          <li>失败：保留任务与已下载分块，行内显示「下载失败，点击重试」；取消任务才清理文件。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var screen = document.getElementById('screen');
+  var views = Array.prototype.slice.call(document.querySelectorAll('.view'));
+  var controls = Array.prototype.slice.call(document.querySelectorAll('#stateControls .ctrl[data-state]'));
+  var qualityList = document.getElementById('qualityList');
+  var startBtn = document.getElementById('startBtn');
+  var wifiSwitch = document.getElementById('wifiSwitch');
+  var barFill = document.getElementById('barFill');
+  var pctText = document.getElementById('pctText');
+  var etaText = document.getElementById('etaText');
+  var pauseBtn = document.getElementById('pauseBtn');
+  var entryDownload = document.getElementById('entryDownload');
+  var selected = { label: '1080P60', size: '186.4' };
+  var progress = 42;
+  var timer = null;
+
+  function showState(state) {
+    views.forEach(function (v) { v.classList.toggle('active', v.dataset.view === state); });
+    controls.forEach(function (b) { b.classList.toggle('on', b.dataset.state === state); });
+    if (state === 'downloading') startTimer();
+    else stopTimer();
+    if (state === 'done') setEntryState('done');
+    else if (state === 'downloading') {
+      entryDownload.classList.add('busy');
+      entryDownload.querySelector('.label').textContent = Math.round(progress) + '%';
+    }
+  }
+
+  function setEntryState(state) {
+    entryDownload.classList.remove('active', 'busy');
+    entryDownload.querySelector('.label').textContent = '下载';
+    if (state === 'done') {
+      entryDownload.classList.add('active');
+      entryDownload.querySelector('.label').textContent = '已下载';
+    }
+  }
+
+  function startTimer() {
+    stopTimer();
+    if (progress >= 100) progress = 42;
+    renderProgress();
+    if (pauseBtn.textContent === '继续下载') return;
+    timer = setInterval(function () {
+      if (progress >= 100) { stopTimer(); showState('done'); return; }
+      progress = Math.min(100, progress + 1);
+      renderProgress();
+    }, 900);
+  }
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+  function renderProgress() {
+    barFill.style.width = progress + '%';
+    pctText.textContent = Math.round(progress) + '%';
+    etaText.textContent = progress >= 100 ? '即将完成' : '剩余 0:' + String(Math.max(1, Math.round((100 - progress) * 1.2))).padStart(2, '0');
+  }
+
+  controls.forEach(function (btn) {
+    btn.addEventListener('click', function () { showState(btn.dataset.state); });
+  });
+  entryDownload.addEventListener('click', function () {
+    if (entryDownload.classList.contains('active')) showState('done');
+    else if (entryDownload.classList.contains('busy')) showState('downloading');
+    else showState('select');
+  });
+  document.querySelectorAll('[data-close]').forEach(function (el) {
+    el.addEventListener('click', function () { showState('detail'); });
+  });
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    var dark = screen.classList.toggle('dark');
+    this.textContent = dark ? '浅色' : '深色';
+    this.classList.toggle('on', dark);
+  });
+
+  qualityList.addEventListener('click', function (e) {
+    var row = e.target.closest('.quality');
+    if (!row || row.classList.contains('disabled')) return;
+    qualityList.querySelectorAll('.quality').forEach(function (r) { r.classList.remove('selected'); });
+    row.classList.add('selected');
+    selected.label = row.dataset.label;
+    selected.size = row.dataset.size;
+    startBtn.textContent = '开始下载 · ' + selected.size + ' MB';
+    document.getElementById('taskQuality').textContent = selected.label;
+  });
+
+  wifiSwitch.addEventListener('click', function () { this.classList.toggle('on'); });
+  startBtn.addEventListener('click', function () {
+    progress = 42;
+    pauseBtn.textContent = '暂停下载';
+    showState('downloading');
+  });
+  pauseBtn.addEventListener('click', function () {
+    if (pauseBtn.textContent === '暂停下载') {
+      stopTimer();
+      pauseBtn.textContent = '继续下载';
+    } else {
+      pauseBtn.textContent = '暂停下载';
+      startTimer();
+    }
+  });
+  document.getElementById('cancelBtn').addEventListener('click', function () {
+    stopTimer(); progress = 42; showState('detail');
+  });
+  document.getElementById('playBtn').addEventListener('click', function () { showState('detail'); });
+  document.getElementById('viewAllBtn').addEventListener('click', function () { showState('library'); });
+  document.getElementById('deleteBtn').addEventListener('click', function () {
+    setEntryState('idle'); showState('detail');
+  });
+  document.getElementById('libBack').addEventListener('click', function () { showState('detail'); });
+
+  // library row 暂停/播放 interactions
+  document.getElementById('libList').addEventListener('click', function (e) {
+    var btn = e.target.closest('.lib-action');
+    if (!btn) return;
+    if (btn.textContent.trim() === '暂停') btn.textContent = '继续';
+    else if (btn.textContent.trim() === '继续') btn.textContent = '暂停';
+    else if (btn.textContent.trim() === '播放') showState('done');
+  });
+})();
+</script>
+</body>
+</html>

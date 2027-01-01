@@ -216,8 +216,15 @@ final class AgentEngine {
         if (listener != null) listeners.add(listener);
     }
 
+    private void syncBackgroundState() {
+        boolean active = isBusy();
+        if (!active && sidebar != null && sidebar.hasActiveWork()) active = true;
+        BackgroundTaskService.setAiActive(context, active, active ? "AI 正在后台回复…" : "");
+    }
+
     private void notifyChanged() {
         publishCurrentChatToDb();
+        syncBackgroundState();
         for (Listener l : listeners) {
             if (l != null) l.onAgentChanged();
         }
@@ -226,6 +233,7 @@ final class AgentEngine {
     /** Notify listeners for a specific conversation, even when it is no longer focused. */
     private void notifyChatChanged(AgentModels.Chat chat) {
         if (chat != null) publishChatToDb(chat);
+        syncBackgroundState();
         for (Listener l : listeners) {
             if (l != null) l.onAgentChanged();
         }
@@ -265,6 +273,7 @@ final class AgentEngine {
     }
 
     private void notifyChatsChanged() {
+        syncBackgroundState();
         for (Listener l : listeners) {
             if (l != null) l.onChatsChanged();
         }
