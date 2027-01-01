@@ -66,6 +66,7 @@ final class ImmersiveFeedView extends FrameLayout {
     private int autoAdvanceGeneration = 0;
     private Runnable activateAfterScroll;
     private boolean userPaused;
+    private boolean entryCoverPinned;
     private final Adapter adapter;
     private final BiliApi api;
     private final CookieStore cookies;
@@ -249,6 +250,7 @@ final class ImmersiveFeedView extends FrameLayout {
         if (reset) {
             this.token++;
             this.userPaused = !PlaybackSettings.autoPlay(getContext());
+            this.entryCoverPinned = false;
             this.autoAdvancePending = false;
             this.autoAdvanceGeneration++;
             if (this.engine != null) {
@@ -613,10 +615,13 @@ final class ImmersiveFeedView extends FrameLayout {
         if (this.engine == null) {
             return;
         }
+        boolean revealAfterEntry = false;
         if (this.engine.isPlaying()) {
             this.engine.pause();
             this.userPaused = true;
         } else {
+            revealAfterEntry = this.entryCoverPinned;
+            this.entryCoverPinned = false;
             this.engine.play();
             this.userPaused = false;
         }
@@ -625,7 +630,13 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         View child = this.layoutManager.findViewByPosition(this.currentIndex);
         if (child instanceof ImmersivePageView) {
-            ((ImmersivePageView) child).setPaused(!this.engine.isPlaying());
+            ImmersivePageView page = (ImmersivePageView) child;
+            if (revealAfterEntry && this.engine.isPlaying()) {
+                // The cover stayed up while auto-play was off; swap in the player on first play.
+                page.setCoverPinned(false);
+                revealPlayerAfter(this.engine, page, 0L);
+            }
+            page.setPaused(!this.engine.isPlaying());
         }
         performHapticFeedback(4);
     }
@@ -664,8 +675,14 @@ final class ImmersiveFeedView extends FrameLayout {
             final ImmersivePageView page = (ImmersivePageView) child;
             final VideoItem item = this.items.get(index);
             Log.i("BiiBiiAgentStart", "feed start index=" + index + " bvid=" + item.bvid + " cid=" + item.cid + " duration=" + item.duration);
+            this.entryCoverPinned = !autoPlay;
+            page.setCoverPinned(!autoPlay);
             page.setPaused(!autoPlay);
-            page.showLoading();
+            if (autoPlay) {
+                page.showLoading();
+            } else {
+                page.hideLoading();
+            }
             page.prepareActions();
             String key = prefetchKey(item);
             JSONObject cached = this.prefetched.remove(key);
@@ -784,6 +801,7 @@ final class ImmersiveFeedView extends FrameLayout {
         this.suspended = false;
         final boolean autoPlay = PlaybackSettings.autoPlay(getContext());
         this.userPaused = !autoPlay;
+        this.entryCoverPinned = false;
         this.engine = handoff.engine;
         VideoItem item = this.items.get(this.currentIndex);
         this.currentCid = handoff.cid > 0 ? handoff.cid : item.cid;
@@ -806,6 +824,7 @@ final class ImmersiveFeedView extends FrameLayout {
             return;
         }
         ImmersivePageView page = (ImmersivePageView) child;
+        page.setCoverPinned(false);
         if (this.playerView.getParent() instanceof ViewGroup) {
             ((ViewGroup) this.playerView.getParent()).removeView(this.playerView);
         }
@@ -895,6 +914,8 @@ final class ImmersiveFeedView extends FrameLayout {
         }
         final boolean autoPlay = PlaybackSettings.autoPlay(getContext());
         this.userPaused = !autoPlay;
+        this.entryCoverPinned = !autoPlay;
+        page.setCoverPinned(!autoPlay);
         String url = value.optString("url", "");
         String backup = value.optString("backup", "");
         if (url.isEmpty()) {
@@ -958,12 +979,21 @@ final class ImmersiveFeedView extends FrameLayout {
             }
             page.setPaused(!autoPlay);
             markActiveReady();
-            revealPlayerAfter(this.engine, page, 160L);
+            if (autoPlay) {
+                revealPlayerAfter(this.engine, page, 160L);
+            } else {
+                // Auto-play is off: keep the cover pinned until the user taps play.
+                page.hideLoading();
+            }
             return;
         }
         this.engine.load(url, backup, audio, audioBackup, autoPlay, false, false, resumeStartMs(item), value);
         page.setPaused(!autoPlay);
-        revealPlayerAfter(this.engine, page, 360L);
+        if (autoPlay) {
+            revealPlayerAfter(this.engine, page, 360L);
+        } else {
+            page.hideLoading();
+        }
     }
 
     private void resetPlayerSurfaceLayout() {
@@ -1242,6 +1272,7 @@ final class ImmersiveFeedView extends FrameLayout {
 
     private void removePlayer() {
         stopSpeedBoost(null);
+        this.entryCoverPinned = false;
         this.activeReady = false;
         if (this.playerView != null && (this.playerView.getParent() instanceof ViewGroup)) {
             ViewGroup parent = (ViewGroup) this.playerView.getParent();
@@ -1751,6 +1782,7 @@ final class ImmersiveFeedView extends FrameLayout {
         private long commentCount;
         private TextView commentValue;
         private final ImageView cover;
+        private boolean coverPinned;
         private VideoItem currentItem;
         private final BiliExtras extras;
         private boolean faved;
@@ -1874,6 +1906,9 @@ final class ImmersiveFeedView extends FrameLayout {
             this.liveBackdrop.setOnFrameReady(new Runnable() {
                 @Override // java.lang.Runnable
                 public void run() {
+                    if (ImmersivePageView.this.coverPinned) {
+                        return;
+                    }
                     ImmersivePageView.this.backdrop.setVisibility(8);
                     ImmersivePageView.this.backdropScrim.setVisibility(8);
                     ImmersivePageView.this.cover.setVisibility(8);
@@ -2110,6 +2145,8 @@ final class ImmersiveFeedView extends FrameLayout {
             LinearLayout row = new LinearLayout(getContext());
             row.setOrientation(1);
             row.setGravity(1);
+            row.setClipChildren(false);
+            row.setClipToPadding(false);
             row.setClickable(true);
             row.addView(icon, new LinearLayout.LayoutParams(NativeTheme.dp(getContext(), side), NativeTheme.dp(getContext(), side)));
             row.addView(value, new LinearLayout.LayoutParams(-2, -2));
@@ -2309,11 +2346,21 @@ final class ImmersiveFeedView extends FrameLayout {
             view.setVisibility(0);
         }
 
+        void setCoverPinned(boolean pinned) {
+            this.coverPinned = pinned;
+            if (pinned) {
+                this.cover.setVisibility(0);
+                this.backdrop.setVisibility(0);
+                this.backdropScrim.setVisibility(0);
+            }
+        }
+
         void setLiveVideoSource(View view) {
             if (this.liveBackdrop == null) {
                 return;
             }
             if (view == null) {
+                this.coverPinned = false;
                 this.liveBackdrop.setSourceView(null);
                 this.cover.setVisibility(0);
                 this.backdrop.setVisibility(0);
@@ -2323,7 +2370,7 @@ final class ImmersiveFeedView extends FrameLayout {
             this.liveBackdrop.setSourceView(view);
             this.liveBackdrop.setCaptureEnabled(true);
             this.liveBackdrop.restartCapture();
-            if (this.liveBackdrop.frame() != null) {
+            if (this.liveBackdrop.frame() != null && !this.coverPinned) {
                 this.cover.setVisibility(8);
                 this.backdrop.setVisibility(8);
                 this.backdropScrim.setVisibility(8);
@@ -2343,6 +2390,7 @@ final class ImmersiveFeedView extends FrameLayout {
         }
 
         void recycleForPool() {
+            this.coverPinned = false;
             if (this.liveBackdrop != null) {
                 this.liveBackdrop.setCaptureEnabled(false);
                 this.liveBackdrop.setSourceView(null);
@@ -2413,6 +2461,7 @@ final class ImmersiveFeedView extends FrameLayout {
             this.railOwner.setText(item.owner);
             this.railOwner.setVisibility((item.owner == null || item.owner.isEmpty()) ? 8 : 0);
             if (changed) {
+                this.coverPinned = false;
                 this.cover.setImageDrawable(null);
                 this.backdrop.setImageDrawable(null);
                 this.liveBackdrop.clearFrame();

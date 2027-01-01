@@ -99,9 +99,22 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private static final long RETENTION_PERIODIC_MS = 30L * 60L * 1000L;
     private boolean searchVisible;
     private final Handler clipboardHandler = new Handler(Looper.getMainLooper());
+    private float highRefreshRate = 0.0f;
+    private int highRefreshModeId = 0;
+    private boolean frictionlessRefreshHold = false;
+    private final Handler refreshKeeperHandler = new Handler(Looper.getMainLooper());
+    private final Runnable refreshKeeperRunnable = new Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            if (!frictionlessRefreshHold || isFinishing() || isDestroyed()) return;
+            applyHighRefreshRequest(false);
+            refreshKeeperHandler.postDelayed(this, 400L);
+        }
+    };
     private View clipboardShareOverlay;
     private ChatDrawerOverlay.OpenState pendingDrawerRestore;
     private ChatDrawerOverlay.Host homeDrawerHost;
+    private static final String PREF_LAST_HANDLED_CLIPBOARD = "clipboard_last_handled_text";
     private String lastClipboardShareText = "";
     private boolean clipboardShareBusy = false;
     private boolean clipboardCheckPending = false;
@@ -280,13 +293,97 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             if (best == null) {
                 return;
             }
+            this.highRefreshRate = best.getRefreshRate();
+            this.highRefreshModeId = best.getModeId();
             WindowManager.LayoutParams attrs = getWindow().getAttributes();
-            attrs.preferredDisplayModeId = best.getModeId();
-            attrs.preferredRefreshRate = best.getRefreshRate();
-            getWindow().setAttributes(attrs);
-            requestWindowFrameRate(best.getRefreshRate());
+            if (attrs.preferredDisplayModeId != this.highRefreshModeId
+                    || Math.abs(attrs.preferredRefreshRate - this.highRefreshRate) > 0.1f) {
+                attrs.preferredDisplayModeId = this.highRefreshModeId;
+                attrs.preferredRefreshRate = this.highRefreshRate;
+                getWindow().setAttributes(attrs);
+            }
+            applyHighRefreshRequest(true);
         } catch (Throwable th) {
         }
+    }
+
+    /**
+     * Re-assert the display's top refresh rate. On Android 15+ the system otherwise
+     * enables frame-rate power-savings balance (adaptive refresh rate) and drops
+     * windows to 60Hz when there has been no touch for a while, which makes the
+     * continuously scrolling frictionless home feed visibly stutter.
+     */
+    private void applyHighRefreshRequest(boolean forceDisplayMode) {
+        if (this.highRefreshRate <= 0.0f) return;
+        try {
+            android.view.Window window = getWindow();
+            Display display = getWindowManager().getDefaultDisplay();
+            boolean dropped = display.getMode().getRefreshRate() < this.highRefreshRate - 0.5f;
+            if (forceDisplayMode || dropped) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.preferredDisplayModeId = this.highRefreshModeId;
+                attrs.preferredRefreshRate = this.highRefreshRate;
+                window.setAttributes(attrs);
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                window.setFrameRatePowerSavingsBalanced(false);
+            }
+            if (this.frictionlessRefreshHold && (forceDisplayMode || dropped)) {
+                applyRequestedFrameRate(this.highRefreshRate);
+            }
+            requestWindowFrameRate(this.highRefreshRate);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Android 15+ refresh-rate votes come from every view's own requested
+     * frame rate. A vote on the root alone is not enough while child views
+     * (RecyclerView rows, cards) draw; on Android 16 propagate the rate to the
+     * whole tree so the window keeps 120Hz during frictionless scrolling.
+     */
+    private void applyRequestedFrameRate(float rate) {
+        if (this.root == null || Build.VERSION.SDK_INT < 35 || rate <= 0.0f) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 36) {
+                try {
+                    java.lang.reflect.Method propagate = android.view.ViewGroup.class
+                        .getMethod("propagateRequestedFrameRate", float.class, boolean.class);
+                    propagate.invoke(this.root, Float.valueOf(rate), Boolean.TRUE);
+                    return;
+                } catch (Throwable ignored) {
+                }
+            }
+            applyRequestedFrameRateTree(this.root, rate);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applyRequestedFrameRateTree(View view, float rate) {
+        if (view == null) return;
+        view.setRequestedFrameRate(rate);
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i += 1) {
+                applyRequestedFrameRateTree(group.getChildAt(i), rate);
+            }
+        }
+    }
+
+    private void setFrictionlessRefreshHold(boolean active) {
+        if (this.frictionlessRefreshHold == active) return;
+        this.frictionlessRefreshHold = active;
+        this.refreshKeeperHandler.removeCallbacks(this.refreshKeeperRunnable);
+        if (active) {
+            requestHighRefreshRate();
+            applyHighRefreshRequest(false);
+            this.refreshKeeperHandler.postDelayed(this.refreshKeeperRunnable, 400L);
+        }
+    }
+
+    @Override // com.biibiagent.app.FeedView.Host
+    public void onFrictionlessChanged(boolean active) {
+        setFrictionlessRefreshHold(active);
     }
 
     private void requestWindowFrameRate(float rate) {
@@ -323,7 +420,14 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
             @Override
             public void onDrawerClosed() {
-                if (MainActivity.this.searchVisible && MainActivity.this.tabBar != null) {
+                if (MainActivity.this.profileView != null) {
+                    // UP page owns the bottom while its AI drawer is closed: restore the
+                    // four-item quick bar and hide the shared home peek.
+                    if (MainActivity.this.tabBar != null) {
+                        MainActivity.this.tabBar.setHidden(true, true);
+                    }
+                    MainActivity.this.profileView.showSpaceQuickBar();
+                } else if (MainActivity.this.searchVisible && MainActivity.this.tabBar != null) {
                     // The AI drawer was opened from the search page's drawer swipe.
                     // Once it closes, hand the bottom back to the search drawer.
                     MainActivity.this.tabBar.setHidden(true, true);
@@ -364,6 +468,46 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
             public String pageKey() {
                 return MainActivity.this.drawerPageKey();
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String newChatTabLabel() {
+                return MainActivity.this.profileView != null && "space".equals(MainActivity.this.drawerPageKey())
+                        ? "问 TA" : "";
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String newChatTitle() {
+                return MainActivity.this.profileView != null && "space".equals(MainActivity.this.drawerPageKey())
+                        ? "问问 " + MainActivity.this.spaceAiName() : "";
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String newChatDescription() {
+                return MainActivity.this.profileView != null && "space".equals(MainActivity.this.drawerPageKey())
+                        ? "结合 TA 最近的投稿和动态来回答，也可以直接打字。" : "";
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String newChatHint() {
+                return MainActivity.this.profileView != null && "space".equals(MainActivity.this.drawerPageKey())
+                        ? MainActivity.this.profileView.spaceAiHint() : "";
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String[] newChatPrompts() {
+                if (MainActivity.this.profileView == null || !"space".equals(MainActivity.this.drawerPageKey())) {
+                    return null;
+                }
+                return MainActivity.this.profileView.spaceAiPrompts();
+            }
+
+            @Override // com.biibiagent.app.ChatDrawerOverlay.PromptContext
+            public String turnContext() {
+                if (MainActivity.this.profileView == null || !"space".equals(MainActivity.this.drawerPageKey())) {
+                    return "";
+                }
+                return MainActivity.this.profileView.spaceAiContext();
             }
         });
         this.tabBar.setFavoritesSource(new ChatDrawerOverlay.FavoritesSource() {
@@ -575,6 +719,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
 
     private String drawerPageKey() {
         if (this.overlay != null) return "player";
+        if (this.profileView != null) return "space";
         if (this.messagesView != null) {
             return this.messagesView.currentTab() == MessagesView.TAB_NOTICE ? "messages_notice" : "messages_dm";
         }
@@ -588,6 +733,33 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     private boolean hasFullscreenPage() {
         // Settings is hosted below the persistent bottom drawer like Messages.
         return this.moduleView != null && this.moduleView.isFullscreenPage();
+    }
+
+    private String spaceAiName() {
+        String name = this.profileView == null ? "" : this.profileView.spaceDisplayName();
+        return name == null || name.trim().isEmpty() ? "UP 主" : name.trim();
+    }
+
+    /** Open the shared AI drawer in UP context; the UP page's quick bar hides while it is open. */
+    public void openSpaceAi(VideoListView view, long mid, String name) {
+        if (view == null || view != this.profileView || this.root == null || this.tabBar == null) {
+            return;
+        }
+        view.setSpaceQuickBarHidden(true);
+        // When the UP page was opened from the player, the shared drawer still
+        // belongs to that player: take it over so the UP drawer opens in UP
+        // context instead of the current video's AI panel.
+        if (this.overlay != null) {
+            this.overlay.yieldSharedDrawerToSpace();
+        }
+        this.tabBar.setHost(this.homeDrawerHost);
+        this.tabBar.setBackdropSource(view);
+        updateTabBarStyle();
+        this.tabBar.setHidden(false, false);
+        if (this.tabBar.getParent() == this.root) {
+            this.root.bringChildToFront(this.tabBar);
+        }
+        this.tabBar.openHistory();
     }
 
     private boolean isDrawerExpanded() {
@@ -2068,6 +2240,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                 try {
                     view.destroy();
                 } catch (Throwable ignored) {
+                }
+                if (overlay != null) {
+                    // Drop any UP AI drawer and give the shared drawer back to the player.
+                    if (tabBar != null && tabBar.isExpanded()) tabBar.collapse();
+                    overlay.reclaimSharedDrawer();
                 }
                 showPersistentDrawer();
                 refreshSystemEdgeGestures();
@@ -3652,6 +3829,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
     @Override // android.app.Activity
     protected void onPause() {
         super.onPause();
+        this.frictionlessRefreshHold = false;
+        this.refreshKeeperHandler.removeCallbacks(this.refreshKeeperRunnable);
         if (this.feed == null || isInPictureInPictureMode()) {
             return;
         }
@@ -3740,6 +3919,9 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         } catch (Throwable ignored) {
         }
         requestHighRefreshRate();
+        if (this.feed != null && this.feed.isFrictionlessActive()) {
+            setFrictionlessRefreshHold(true);
+        }
         updateTabBarStyle();
         if (this.settingsView != null) {
             this.settingsView.refreshProviderSummary();
@@ -3780,6 +3962,20 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
     };
 
+    /** Clipboard text we already offered to open; persisted so relaunching the app does not prompt again. */
+    private String handledClipboardText() {
+        if (this.lastClipboardShareText == null || this.lastClipboardShareText.isEmpty()) {
+            this.lastClipboardShareText = NativeTheme.prefs(this).getString(PREF_LAST_HANDLED_CLIPBOARD, "");
+        }
+        return this.lastClipboardShareText == null ? "" : this.lastClipboardShareText;
+    }
+
+    private void rememberHandledClipboard(String text) {
+        String value = text == null ? "" : text.trim();
+        this.lastClipboardShareText = value;
+        NativeTheme.prefs(this).edit().putString(PREF_LAST_HANDLED_CLIPBOARD, value).apply();
+    }
+
     private void checkClipboardShare() {
         if (isFinishing() || isDestroyed()) return;
         if (this.loginGateView != null || this.root == null || this.cookies == null || !this.cookies.loggedIn()) {
@@ -3808,17 +4004,19 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             return;
         }
         if (text.isEmpty() || !ShareLink.hasShareCandidate(text)) {
-            this.lastClipboardShareText = "";
+            // The clipboard moved on to something unrelated, so the next share link is a new copy.
+            rememberHandledClipboard("");
             ShareLink.clearOwnShareCopyIfChanged(text);
             return;
         }
         if (ShareLink.isOwnShareCopy(text)) {
+            rememberHandledClipboard(text);
             return;
         }
-        if (text.equals(this.lastClipboardShareText)) {
+        if (text.equals(handledClipboardText())) {
             return;
         }
-        this.lastClipboardShareText = text;
+        rememberHandledClipboard(text);
         this.clipboardShareBusy = true;
         final String shareText = text;
         Thread thread = new Thread(new Runnable() {
@@ -3982,7 +4180,8 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
             }
         } catch (Throwable ignored) {
         }
-        this.lastClipboardShareText = "";
+        // Keep the remembered text: if clearing the clipboard fails, the same share link
+        // must still not re-trigger the prompt.
         ShareLink.noteOwnShareCopy("");
     }
 
@@ -4326,6 +4525,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.root != null) {
             this.root.removeCallbacks(this.retentionCleanupRunnable);
         }
+        this.refreshKeeperHandler.removeCallbacks(this.refreshKeeperRunnable);
         if (this.clipboardHandler != null) {
             this.clipboardHandler.removeCallbacksAndMessages(null);
         }

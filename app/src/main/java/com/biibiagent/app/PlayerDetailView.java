@@ -64,6 +64,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private FavoriteFolderDrawer favoriteDrawer;
     private final List<FavoriteFolder> favoriteFolders;
     private final TextView heroMeta;
+    private final TextView metaDot;
     private final TextView heroTitle;
     private final VideoItem item;
     private final Map<Long, List<VideoItem>> latestPools;
@@ -104,7 +105,10 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
     private float swipeDownX;
     private float swipeDownY;
     private boolean swipeHorizontal;
-    private IntConsumer swipeListener;
+    private float swipeLastX;
+    private long swipeLastAt;
+    private float swipeVelocityX;
+    private TabSwipeListener swipeListener;
     private boolean swipeTracking;
     private int userCoins;
 
@@ -176,29 +180,29 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
                 this.f$0.lambda$new$0(view, i, i2, i3, i4);
             }
         });
-        scroll.setPadding(0, NativeTheme.dp(context, 56.0f), 0, NativeTheme.dp(context, 96.0f));
+        scroll.setPadding(0, NativeTheme.dp(context, 42.0f), 0, NativeTheme.dp(context, 96.0f));
         FrameLayout contentHost = new FrameLayout(context);
         contentHost.setBackgroundColor(NativeTheme.surface(context));
         contentHost.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         addView(contentHost, new FrameLayout.LayoutParams(-1, -1));
         View headerBlur2 = new View(context);
         headerBlur2.setBackgroundColor(NativeTheme.surface(context));
-        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        FrameLayout.LayoutParams headerBlurParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 42.0f));
         headerBlurParams.gravity = 48;
         addView(headerBlur2, headerBlurParams);
         FrameLayout headerBar = new FrameLayout(context);
         headerBar.setBackgroundColor(0);
-        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 56.0f));
+        FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(-1, NativeTheme.dp(context, 42.0f));
         headerParams.gravity = 48;
         addView(headerBar, headerParams);
         TextView headerTitle = new TextView(context);
         headerTitle.setText("详情");
         headerTitle.setTextColor(NativeTheme.foreground(context));
-        headerTitle.setTextSize(2, 15.0f);
+        headerTitle.setTextSize(2, 14.5f);
         headerTitle.setTypeface(NativeTheme.bodyTypeface());
         headerTitle.setGravity(16);
         FrameLayout.LayoutParams headerTitleParams = new FrameLayout.LayoutParams(-2, -1);
-        headerTitleParams.leftMargin = NativeTheme.dp(context, 10.0f);
+        headerTitleParams.leftMargin = NativeTheme.dp(context, 12.0f);
         headerBar.addView(headerTitle, headerTitleParams);
         View headerLine2 = new View(context);
         headerLine2.setBackgroundColor(NativeTheme.hairline(context));
@@ -211,7 +215,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.stack.setOrientation(1);
         this.stack.setClipChildren(false);
         this.stack.setClipToPadding(false);
-        this.stack.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 16.0f));
+        this.stack.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 8.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 16.0f));
         scroll.addView(this.stack, new FrameLayout.LayoutParams(-1, -2));
         FrameLayout hero = new FrameLayout(context);
         hero.setClipChildren(true);
@@ -284,21 +288,22 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         if (item.play > 0) {
             this.playLabel.setText(NativeTheme.count(item.play) + "播放");
         }
-        TextView metaDot = new TextView(context);
-        metaDot.setText("·");
-        metaDot.setTextColor(NativeTheme.tertiary(context));
-        metaDot.setTextSize(2, 11.0f);
-        metaDot.setTypeface(NativeTheme.numberTypeface());
+        this.metaDot = new TextView(context);
+        this.metaDot.setText("·");
+        this.metaDot.setTextColor(NativeTheme.tertiary(context));
+        this.metaDot.setTextSize(2, 11.0f);
+        this.metaDot.setTypeface(NativeTheme.numberTypeface());
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(-2, -2);
         dotParams.leftMargin = NativeTheme.dp(context, 4.0f);
         dotParams.rightMargin = NativeTheme.dp(context, 4.0f);
-        metaRow.addView(metaDot, dotParams);
+        metaRow.addView(this.metaDot, dotParams);
         this.dateLabel = new TextView(context);
         this.dateLabel.setText(dateText(item.pubdate));
         this.dateLabel.setTextColor(NativeTheme.freshnessColor(item.pubdate));
         this.dateLabel.setTextSize(2, 11.0f);
         this.dateLabel.setTypeface(NativeTheme.numberTypeface());
         metaRow.addView(this.dateLabel, new LinearLayout.LayoutParams(-2, -2));
+        this.metaDot.setVisibility(this.dateLabel.getText().length() > 0 ? 0 : 4);
         this.ownerDeck = new OwnerDeckView(context);
         LinearLayout.LayoutParams deckParams = new LinearLayout.LayoutParams(-1, NativeTheme.dp(context, 108.0f));
         deckParams.topMargin = NativeTheme.dp(context, 14.0f);
@@ -330,6 +335,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.actionRow = new LinearLayout(context);
         this.actionRow.setOrientation(0);
         this.actionRow.setGravity(16);
+        this.actionRow.setClipChildren(false);
+        this.actionRow.setClipToPadding(false);
         this.actionRow.setPadding(NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f), NativeTheme.dp(context, 10.0f), NativeTheme.dp(context, 7.0f));
         this.actionRow.setBackground(themeCardBackground(context));
         this.actionRow.setElevation(NativeTheme.dp(context, 8.0f));
@@ -387,6 +394,8 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
             FrameLayout contentHost2 = contentHost;
             group.setOrientation(1);
             group.setGravity(17);
+            group.setClipChildren(false);
+            group.setClipToPadding(false);
             group.setOnClickListener(clicks2[i]);
             if (i == 1) {
                 clicks = clicks2;
@@ -496,7 +505,9 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.popularStack.addView(this.popularSkeleton, new LinearLayout.LayoutParams(-1, -2));
         this.popularSection = popularSectionBox;
         this.popularSection.setVisibility(8);
-        this.heroMeta.setText(metaLine(item.pubdate, item.bvid, item.duration));
+        // The first render must match the settled layout: BV id on the left, stats on the right.
+        // Never flash a temporary date/duration string here before detail data arrives.
+        this.heroMeta.setText(item.bvid == null ? "" : item.bvid);
         loadDetail();
     }
 
@@ -543,7 +554,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.listener = value;
     }
 
-    void setOnSwipeListener(IntConsumer value) {
+    void setOnSwipeListener(TabSwipeListener value) {
         this.swipeListener = value;
     }
 
@@ -551,12 +562,28 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.scrollListener = value;
     }
 
+    private void trackSwipeVelocity(MotionEvent event) {
+        long now = event.getEventTime();
+        // Raw X: the host translates this view while dragging, so local getX() would feed back into itself.
+        float x = event.getRawX();
+        long dt = now - this.swipeLastAt;
+        if (dt > 0) {
+            float instant = (x - this.swipeLastX) / (dt / 1000.0f);
+            this.swipeVelocityX = (this.swipeVelocityX * 0.3f) + (0.7f * instant);
+        }
+        this.swipeLastX = x;
+        this.swipeLastAt = now;
+    }
+
     @Override // android.view.ViewGroup
     public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case 0:
-                this.swipeDownX = event.getX();
+                this.swipeDownX = event.getRawX();
                 this.swipeDownY = event.getY();
+                this.swipeLastX = this.swipeDownX;
+                this.swipeLastAt = event.getEventTime();
+                this.swipeVelocityX = 0.0f;
                 this.swipeTracking = true;
                 this.swipeHorizontal = false;
                 return false;
@@ -595,14 +622,20 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         switch (event.getActionMasked()) {
             case 1:
             case 3:
-                float dx = event.getX() - this.swipeDownX;
-                if (Math.abs(dx) > NativeTheme.dp(this.context, 40.0f) && this.swipeListener != null) {
-                    this.swipeListener.accept(dx < 0.0f ? 1 : -1);
+                trackSwipeVelocity(event);
+                float dx = event.getRawX() - this.swipeDownX;
+                boolean cancelled = event.getActionMasked() == 3;
+                if (this.swipeListener != null) {
+                    this.swipeListener.onTabSwipeEnd(dx, this.swipeVelocityX, cancelled);
                 }
                 this.swipeHorizontal = false;
                 this.swipeTracking = false;
                 return true;
             case 2:
+                trackSwipeVelocity(event);
+                if (this.swipeListener != null) {
+                    this.swipeListener.onTabSwipeDrag(event.getRawX() - this.swipeDownX, this.swipeVelocityX);
+                }
                 return true;
             default:
                 return true;
@@ -744,28 +777,6 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         Haptics.tap(this);
     }
 
-    private static String metaLine(long pubdate, String bvid, String duration) {
-        StringBuilder text = new StringBuilder();
-        long seconds = pubdate > 100000000000L ? pubdate / 1000 : pubdate;
-        if (seconds > 0) {
-            SimpleDateFormat format = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA);
-            text.append(format.format(new Date(1000 * seconds)));
-        }
-        if (bvid != null && !bvid.isEmpty()) {
-            if (text.length() > 0) {
-                text.append("  ·  ");
-            }
-            text.append(bvid);
-        }
-        if (duration != null && !duration.isEmpty()) {
-            if (text.length() > 0) {
-                text.append("  ·  ");
-            }
-            text.append(duration);
-        }
-        return text.toString();
-    }
-
     private void loadDetail() {
         final String bvid = this.item.bvid;
         this.pool.execute(new Runnable() {
@@ -845,6 +856,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
         this.heroMeta.setText(this.detailBvid);
         this.dateLabel.setText(dateText(pubdate));
         this.dateLabel.setTextColor(NativeTheme.freshnessColor(pubdate));
+        this.metaDot.setVisibility(this.dateLabel.getText().length() > 0 ? 0 : 4);
         JSONObject stat2 = value.optJSONObject("stat");
         if (stat2 != null) {
             VideoItem videoItem2 = this.item;

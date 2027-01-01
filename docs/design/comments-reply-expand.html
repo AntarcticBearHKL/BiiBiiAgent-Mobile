@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>评论回复展开 · 交互再设计</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --page: #F4F2F3;
+    --screen: #FFFFFF;
+    --panel: #FFFFFF;
+    --text: #17191E;
+    --text2: #5F636C;
+    --text3: #989CA5;
+    --line: #ECEDF0;
+    --soft: #FFF5F8;
+    --softPink: #FFECF1;
+    --softPinkPressed: #FFDFE8;
+    --pinkLine: #FFD6E2;
+    --replyBg: #FAFAFB;
+    --chip: #F3F4F6;
+    --pink: #FB7299;
+    --accentText: #D6336C;
+    --hot: #FB7299;
+    --hotFill: rgba(251, 114, 153, .09);
+    --spinTrack: rgba(214, 51, 108, .2);
+  }
+  body.dark {
+    --page: #0C0C0E;
+    --screen: #000000;
+    --panel: #141416;
+    --text: #F4F5F7;
+    --text2: #B4B7BF;
+    --text3: #777B84;
+    --line: #24252A;
+    --soft: #1B1115;
+    --softPink: #2B1A21;
+    --softPinkPressed: #38202A;
+    --pinkLine: #4A2531;
+    --replyBg: #111113;
+    --chip: #1B1B1F;
+    --pink: #FB7299;
+    --accentText: #FF8FB0;
+    --hot: #FF8FB0;
+    --hotFill: rgba(255, 143, 176, .08);
+    --spinTrack: rgba(255, 143, 176, .22);
+  }
+  html { background: var(--page); }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: "Alibaba PuHuiTi 3.0", "PuHui", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background .22s ease, color .22s ease;
+  }
+  button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 34px 28px 52px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 28px; }
+  .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; color: var(--pink); text-transform: uppercase; margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.35; letter-spacing: -.02em; font-weight: 700; }
+  .lead { margin: 10px 0 0; max-width: 680px; font-size: 14.5px; line-height: 1.75; color: var(--text2); }
+  .controls { display: flex; gap: 8px; flex: none; padding-top: 24px; }
+  .ctrl {
+    height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text2); font-size: 12.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+    transition: border-color .18s ease, color .18s ease, background .18s ease, transform .12s ease;
+  }
+  .ctrl svg { width: 15px; height: 15px; flex: none; }
+  .ctrl:hover { border-color: var(--pink); color: var(--text); }
+  .ctrl:active { transform: scale(.97); }
+  .ctrl.on { background: var(--softPink); border-color: transparent; color: var(--accentText); }
+
+  .layout { display: grid; grid-template-columns: 390px minmax(300px, 1fr); gap: 32px; align-items: start; }
+  .phone-wrap { position: sticky; top: 24px; width: 390px; }
+  .phone { background: #19191C; border-radius: 48px; padding: 10px; }
+  .screen { position: relative; height: 820px; border-radius: 39px; overflow: hidden; background: var(--screen); transition: background .22s ease; }
+  .sheet { height: 100%; display: flex; flex-direction: column; background: var(--screen); }
+  .grip-row { padding: 9px 0 2px; display: flex; justify-content: center; flex: none; }
+  .grip { width: 36px; height: 4px; border-radius: 2px; background: var(--line); }
+  .head { flex: none; height: 50px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  .head-title { font-size: 15px; font-weight: 700; letter-spacing: .01em; display: flex; align-items: baseline; gap: 6px; }
+  .head-title span { font-size: 11px; font-weight: 500; color: var(--text3); }
+  .sort { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 11px; background: var(--chip); }
+  .sort span { min-width: 40px; height: 26px; padding: 0 9px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 11.5px; color: var(--text2); }
+  .sort .on { background: var(--screen); color: var(--accentText); font-weight: 700; }
+  .comments { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 30px; scrollbar-width: none; }
+  .comments::-webkit-scrollbar { display: none; }
+
+  .comment { padding: 20px 0 18px; border-bottom: 1px solid var(--line); }
+  .comment:last-child { border-bottom: 0; }
+  .c-row { display: flex; align-items: flex-start; gap: 12px; }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; flex: none; display: grid; place-items: center; margin-top: 1px; font-size: 14.5px; font-weight: 700; color: #41343A; }
+  .avatar.sm { width: 30px; height: 30px; margin-top: 0; font-size: 11.5px; }
+  .c-body { flex: 1; min-width: 0; }
+  .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+  .who { min-width: 0; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name { font-size: 13.5px; font-weight: 600; color: var(--text3); letter-spacing: .01em; }
+  .loc { font-size: 10.5px; color: var(--text3); }
+  .like-btn { border: 0; background: transparent; padding: 6px 0 6px 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text3); cursor: pointer; flex: none; }
+  .like-btn svg { width: 15px; height: 15px; }
+  .like-btn.liked { color: var(--accentText); }
+  .text { margin: 7px 0 0; font-size: 15px; line-height: 26px; letter-spacing: .012em; color: var(--text); overflow-wrap: anywhere; }
+
+  .engage { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .reply-toggle {
+    position: relative; flex: 1; min-width: 0; height: 44px; margin-left: -8px; padding: 0 8px;
+    border-radius: 10px; border: 0;
+    background: transparent; color: var(--accentText);
+    display: flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600; line-height: 1;
+    cursor: pointer; user-select: none;
+    transition: background .18s ease, color .18s ease;
+  }
+  .reply-toggle:hover { background: var(--soft); }
+  .reply-toggle:active { background: var(--softPink); }
+  .reply-toggle.open { color: var(--text2); }
+  .reply-toggle.open:active { background: var(--replyBg); }
+  .reply-toggle .ico { width: 13px; height: 13px; flex: none; display: grid; place-items: center; }
+  .reply-toggle .ico svg { width: 13px; height: 13px; }
+  .reply-toggle .reply-ico { color: var(--pink); transition: color .18s ease; }
+  .reply-toggle.open .reply-ico { color: var(--text3); }
+  .reply-toggle .label { flex: 0 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .005em; }
+  .reply-toggle .chev { width: 12px; height: 12px; flex: none; color: var(--pink); opacity: .9; transition: transform .22s ease, color .18s ease; }
+  .reply-toggle.open .chev { transform: rotate(180deg); color: var(--text3); opacity: 1; }
+  .reply-toggle .spinner { display: none; width: 12px; height: 12px; border-radius: 50%; border: 1.7px solid var(--spinTrack); border-top-color: currentColor; animation: spin .72s linear infinite; }
+  .reply-toggle.loading { color: var(--text2); }
+  .reply-toggle.loading .reply-ico { display: none; }
+  .reply-toggle.loading .spinner { display: block; }
+  .reply-toggle[disabled] { cursor: default; }
+  .reply-toggle.loading:active { background: transparent; }
+
+  .time { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text3); white-space: nowrap; }
+  .time svg { width: 12px; height: 12px; }
+  .no-replies-time { margin-left: auto; padding-right: 2px; }
+
+  .replies { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s cubic-bezier(.22, .8, .26, 1); }
+  .replies.open { grid-template-rows: 1fr; }
+  .replies-inner { min-height: 0; overflow: hidden; }
+  .thread { margin-top: 2px; padding: 0; border: 0; }
+  .reply { display: flex; align-items: flex-start; gap: 10px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+  .reply:first-child { padding-top: 12px; }
+  .reply:last-child { border-bottom: 0; padding-bottom: 8px; }
+  .r-body { flex: 1; min-width: 0; }
+  .r-meta { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+  .r-name { font-size: 12.5px; font-weight: 600; color: var(--text2); line-height: 18px; }
+  .r-loc { font-size: 10.5px; color: var(--text3); }
+  .r-text { margin: 5px 0 0; font-size: 14px; line-height: 23px; color: var(--text); overflow-wrap: anywhere; }
+  .r-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 11px; line-height: 16px; color: var(--text3); }
+  .r-like { display: inline-flex; align-items: center; gap: 4px; }
+  .r-like svg { width: 12px; height: 12px; }
+  .more-wrap { padding: 4px 0 2px; }
+  .more-btn {
+    width: 100%; height: 44px; border-radius: 9px; border: 0;
+    background: transparent; color: var(--text2); font-size: 12px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+  }
+  .more-btn svg { width: 14px; height: 14px; color: var(--pink); }
+  .more-btn:hover { background: var(--replyBg); }
+  .more-btn:active { background: var(--chip); }
+  .more-btn .spinner { display: none; width: 12px; height: 12px; border-radius: 50%; border: 1.7px solid var(--spinTrack); border-top-color: currentColor; animation: spin .72s linear infinite; }
+  .more-btn.loading .more-ico { display: none; }
+  .more-btn.loading .spinner { display: block; }
+  .more-btn.loading:active { background: transparent; }
+  .more-btn[disabled] { cursor: default; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  body.show-zones .reply-toggle,
+  body.show-zones .more-btn {
+    outline: 2px dashed var(--hot); outline-offset: 2px;
+  }
+  body.show-zones .reply-toggle::after {
+    content: "可点区域"; position: absolute; right: 8px; top: -17px; height: 15px; padding: 0 6px;
+    border-radius: 5px; background: var(--pink); color: #fff; font-size: 9px; font-weight: 700;
+    line-height: 15px; letter-spacing: .04em; pointer-events: none;
+  }
+
+  /* right column */
+  .notes { display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 20px 19px; transition: background .22s ease, border-color .22s ease; }
+  .card-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--pink); margin-bottom: 8px; }
+  .card h2 { margin: 0 0 13px; font-size: 17px; line-height: 1.45; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 13px; line-height: 1.72; color: var(--text2); }
+  .change { display: flex; gap: 11px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .change:first-of-type { border-top: 0; padding-top: 2px; }
+  .change .num { flex: none; width: 22px; height: 22px; border-radius: 7px; background: var(--softPink); color: var(--accentText); font-size: 11.5px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .change b { display: block; font-size: 13.5px; line-height: 1.5; font-weight: 600; margin-bottom: 3px; }
+  .change p { font-size: 12.5px; line-height: 1.65; }
+
+  .hotbars { display: grid; gap: 13px; margin-top: 2px; }
+  .bar-label { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text3); margin-bottom: 6px; }
+  .bar-label b { font-weight: 600; color: var(--text2); }
+  .bar-track { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--replyBg); display: flex; align-items: center; }
+  .bar-old { width: 42%; height: 26px; margin-left: 10px; padding: 0 8px; border-radius: 6px; background: var(--chip); color: var(--text3); font-size: 10.5px; display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
+  .bar-new { width: 100%; height: 44px; padding: 0 8px; border-radius: 10px; border: 1.5px dashed var(--hot); background: var(--hotFill); color: var(--accentText); font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .bar-new .mini-ico { width: 14px; height: 14px; padding: 0; background: transparent; color: var(--pink); display: grid; place-items: center; flex: none; }
+  .bar-new svg { width: 13px; height: 13px; flex: none; }
+  .bar-new .chev { color: var(--pink); }
+  .hot-legend { display: none; align-items: center; gap: 7px; margin-top: 11px; font-size: 11.5px; color: var(--text3); }
+  .hot-legend i { width: 18px; height: 0; border-top: 2px dashed var(--hot); }
+  body.show-zones .hot-legend { display: flex; }
+
+  .states { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+  .state-chip { height: 28px; padding: 0 11px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--line); color: var(--text2); background: transparent; }
+  .state-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text3); }
+  .state-chip.a { background: var(--softPink); border-color: transparent; color: var(--accentText); }
+  .state-chip.a::before { background: var(--accentText); }
+  .state-chip.b::before { width: 9px; height: 9px; background: transparent; border: 1.6px solid var(--accentText); border-top-color: transparent; }
+  .state-chip.c { background: transparent; color: var(--text2); }
+
+  .impl { display: grid; gap: 9px; padding: 0; margin: 0; }
+  .impl li { list-style: none; display: block; position: relative; padding-left: 13px; font-size: 12.5px; line-height: 1.65; color: var(--text2); }
+  .impl li::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--pink); }
+  code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--chip); color: var(--text); }
+
+  @media (max-width: 800px) {
+    .page { padding: 24px 16px 40px; }
+    .top { flex-direction: column; gap: 14px; }
+    .controls { padding-top: 0; }
+    h1 { font-size: 25px; }
+    .layout { grid-template-columns: 1fr; gap: 24px; }
+    .phone-wrap { position: static; margin: 0 auto; }
+  }
+  @media (max-width: 410px) {
+    .phone-wrap { width: 100%; }
+    .phone { padding: 8px; border-radius: 42px; }
+    .screen { height: 760px; border-radius: 34px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <div class="eyebrow">BiiBiiAgent · 评论交互再设计</div>
+      <h1>回复展开，应该一眼看懂、随手就能点</h1>
+      <p class="lead">回复入口缩小到和发布时间同一个尺度，整行 44dp 热区保留；评论和回复都拉开间距，去掉竖线和卡片，让这一页能顺畅地读下去。</p>
+    </div>
+    <div class="controls">
+      <button class="ctrl" id="zoneBtn" type="button" aria-pressed="false"></button>
+      <button class="ctrl" id="themeBtn" type="button" aria-pressed="false"></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="phone-wrap" aria-label="评论区交互原型">
+      <div class="phone">
+        <div class="screen">
+          <div class="sheet">
+            <div class="grip-row"><div class="grip"></div></div>
+            <div class="head">
+              <div class="head-title">评论 <span>2.3 万</span></div>
+              <div class="sort" aria-label="排序方式"><span>最新</span><span class="on">最热</span></div>
+            </div>
+            <div class="comments" id="comments"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="notes">
+      <section class="card">
+        <div class="card-kicker">01 / 改了什么</div>
+        <h2>视觉对齐时间，间距整体放松</h2>
+        <div class="change">
+          <div class="num">1</div>
+          <div>
+            <b>回复入口缩到和发布时间同一档</b>
+            <p>文字 12px、气泡图标 13px、箭头 12px，和右侧“时钟 + 11px 时间”同一个视觉量级；去掉 20px 粉色圆底，不再比正文还抢眼。</p>
+          </div>
+        </div>
+        <div class="change">
+          <div class="num">2</div>
+          <div>
+            <b>热区不缩水，仍是一整行 44dp</b>
+            <p>视觉虽小，文字右侧直到时间之前的空白仍然都能点；按下时整行出现柔粉圆角底，手指容易中，页面又保持安静。</p>
+          </div>
+        </div>
+        <div class="change">
+          <div class="num">3</div>
+          <div>
+            <b>去掉竖线和回复卡片，用留白分层</b>
+            <p>回复直接排在评论正文列下方。每条回复上下留 15px、正文行高 23px，中间只用发丝线分隔；不再有粉色竖线、灰底盒子和挤在一起的压迫感。</p>
+          </div>
+        </div>
+        <div class="change">
+          <div class="num">4</div>
+          <div>
+            <b>根评论也松一格</b>
+            <p>评论上下留白 20 / 18px，正文行高 26px，名字与正文之间留 7px。三态保持清楚：加载中禁用并显示“正在加载回复…”，展开后变成次要的“收起回复”，0 条回复只留时间。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-kicker">02 / 热区对比</div>
+        <div class="hotbars">
+          <div>
+            <div class="bar-label"><span>现在</span><b>约 96 × 26dp</b></div>
+            <div class="bar-track"><div class="bar-old">展开 2 条回复</div></div>
+          </div>
+          <div>
+            <div class="bar-label"><span>改成</span><b>整行 44dp 高 · 约 233–250 × 44dp</b></div>
+            <div class="bar-track"><div class="bar-new"><span class="mini-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-8l-4.2 3.4v-3.4H4.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/></svg></span><span>展开 2 条回复</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></div></div>
+          </div>
+        </div>
+        <div class="hot-legend"><i></i>粉色虚线 = 实际可点击热区（点右上角“显示可点热区”查看）</div>
+      </section>
+
+      <section class="card">
+        <div class="card-kicker">03 / 交互状态</div>
+        <div class="states">
+          <span class="state-chip a">展开 2 条回复</span>
+          <span class="state-chip b">正在加载回复…</span>
+          <span class="state-chip c">收起回复</span>
+          <span class="state-chip c">再加载 2 条回复</span>
+        </div>
+        <p>“加载更多回复”也收成轻量的居中文字按钮，不再用大描边块；加载期间同样禁用连点。展开和收起保留现有回复批次逻辑，回复列表继续使用独立行，展开/加载时仍保持当前视口位置。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-kicker">04 / 落地到现有代码</div>
+        <ul class="impl">
+          <li>在 <code>CommentRow.actionsRow</code> 里，把 <code>replyCount</code> 换成 <code>height 44dp + weight 1</code> 的圆角按钮，<code>time</code> 仍留在右侧；无回复时直接隐藏按钮。</li>
+          <li>数据逻辑不动：展开/收起仍走 <code>toggleReplies</code>，回复分页仍走 <code>fetchReplyPage</code>，可见数量仍按 5 条一批。</li>
+          <li>加载状态继续复用 <code>replyLoading / pendingExpand</code>，按钮文案与图标随状态切换即可。</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+  const icons = {
+    reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-8l-4.2 3.4v-3.4H4.5z"/><path d="M8.5 9.5h7M8.5 12.5h4.5"/></svg>',
+    chevDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    chevUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v4.8l3 1.8"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 7.4a3.9 3.9 0 0 1 7.5 2.2c0 5.4-7.5 9.9-7.5 9.9z"/></svg>',
+    heartFill: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 7.4a3.9 3.9 0 0 1 7.5 2.2c0 5.4-7.5 9.9-7.5 9.9z"/></svg>',
+    zones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="3" stroke-dasharray="2.5 2.8"/><path d="M8.5 12h7"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></svg>'
+  };
+
+  const comments = [
+    {
+      id: 1, name: '一条叫澜小汐的鱼', loc: '广东', avatar: '鱼', color: '#FFE1E8', time: '1天前', likes: 8, liked: false,
+      text: 'BV1Nr2Pz9E7p 5.0 连 mod 都让大家自己搓了，就差助手功能还赖在 4.5 不肯挪窝 @月见海ovo',
+      rcount: 2,
+      replies: [
+        { name: '路过的鱼干', loc: '江苏', avatar: '干', color: '#E5F0FF', time: '1天前', likes: 3, text: '同感，5.0 的 mod 很香，但助手在 4.5 才是完全体。' },
+        { name: '不睡觉的猫', loc: '上海', avatar: '猫', color: '#FFF0D8', time: '23小时前', likes: 1, text: '可以先双版本共存，等 5.0 适配了再删旧的。' }
+      ]
+    },
+    {
+      id: 2, name: '患者的小鱼', loc: '湖北', avatar: '鱼', color: '#E8F1FF', time: '1天前', likes: 10, liked: false,
+      text: '@故独患者 想要肥鱼助手还得装 4.5，5.0 还没适配——这选择题有点难',
+      rcount: 7,
+      replies: [
+        { name: '阿鱼一号', loc: '浙江', avatar: '阿', color: '#F1E9FF', time: '1天前', likes: 2, text: '所以到底装 4.5 还是 5.0？我只想要个能陪我聊天的鱼。' },
+        { name: '数码方便面', loc: '广东', avatar: '面', color: '#FFE5E0', time: '1天前', likes: 4, text: '4.5 的助手完整版目前更稳，5.0 适合喜欢折腾新架构的。' },
+        { name: '月见海ovo', loc: '北京', avatar: '月', color: '#E2F5EE', time: '1天前', likes: 1, text: '官方说 5.0 后面会补助手，可以先双版本都装。' },
+        { name: '熬夜冠军', loc: '四川', avatar: '夜', color: '#FFF1D6', time: '22小时前', likes: 0, text: '实测 5.0 自定义 mod 更自由，但助手还没跟上。' },
+        { name: '蹲一个更新', loc: '山东', avatar: '蹲', color: '#E8ECF8', time: '21小时前', likes: 1, text: '蹲一个 5.0 适配进度 +1。' },
+        { name: '半糖去冰', loc: '福建', avatar: '糖', color: '#FFE4EF', time: '20小时前', likes: 0, text: '4.5 用了半年，除了偶尔跨屏拖动有点怪，其他都挺好。' },
+        { name: '两个都要', loc: '湖南', avatar: '双', color: '#E9F4E3', time: '19小时前', likes: 2, text: '所以我选择两个都留着，谁也不耽误。' }
+      ]
+    },
+    {
+      id: 3, name: '橙留香鱼', loc: '浙江', avatar: '橙', color: '#FFF2D9', time: '19小时前', likes: 13, liked: false,
+      text: '这蓝发小肥鱼也太可爱了吧，能摸头能一起工作还念气泡，开源免费真是良心，正好让我...',
+      rcount: 0, replies: []
+    }
+  ];
+
+  const commentsEl = document.getElementById('comments');
+  const state = comments.map(c => ({ ...c, loaded: Math.min(5, c.replies.length) }));
+
+  function replyHtml(r) {
+    return `<div class="reply">
+      <div class="avatar sm" style="background:${r.color}">${r.avatar}</div>
+      <div class="r-body">
+        <div class="r-meta"><span class="r-name">${r.name}</span><span class="r-loc">${r.loc}</span></div>
+        <p class="r-text">${r.text}</p>
+        <div class="r-foot">
+          <span class="r-like">${icons.heart}${r.likes}</span>
+          <span>${r.time}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function commentHtml(c) {
+    const replies = c.replies.slice(0, c.loaded).map(replyHtml).join('');
+    const more = c.loaded < c.replies.length
+      ? `<div class="more-wrap"><button class="more-btn" type="button" data-id="${c.id}"><span class="ico more-ico">${icons.chevDown}</span><span class="spinner"></span><span class="more-label">再加载 ${c.replies.length - c.loaded} 条回复</span></button></div>`
+      : '';
+    const toggle = c.rcount > 0
+      ? `<button class="reply-toggle" type="button" data-id="${c.id}" aria-expanded="false">
+           <span class="ico reply-ico">${icons.reply}</span><span class="ico"><span class="spinner"></span></span>
+           <span class="label">展开 ${c.rcount} 条回复</span>
+           <span class="chev">${icons.chevDown}</span>
+         </button>`
+      : '';
+    const replyBlock = c.rcount > 0
+      ? `<div class="replies"><div class="replies-inner"><div class="thread">${replies}${more}</div></div></div>`
+      : '';
+    return `<article class="comment" data-id="${c.id}">
+      <div class="c-row">
+        <div class="avatar" style="background:${c.color}">${c.avatar}</div>
+        <div class="c-body">
+          <div class="meta">
+            <div class="who"><span class="name">${c.name}</span><span class="loc">${c.loc}</span></div>
+            <button class="like-btn ${c.liked ? 'liked' : ''}" type="button" data-like="${c.id}" aria-label="点赞">${c.liked ? icons.heartFill : icons.heart}<span class="like-count">${c.likes}</span></button>
+          </div>
+          <p class="text">${c.text}</p>
+          <div class="engage">
+            ${toggle}
+            <span class="time ${c.rcount > 0 ? '' : 'no-replies-time'}">${icons.clock}${c.time}</span>
+          </div>
+          ${replyBlock}
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function render() {
+    commentsEl.innerHTML = state.map(commentHtml).join('');
+  }
+
+  commentsEl.addEventListener('click', (event) => {
+    const likeBtn = event.target.closest('.like-btn');
+    if (likeBtn) {
+      const c = state.find(item => item.id === Number(likeBtn.dataset.like));
+      if (!c) return;
+      c.liked = !c.liked;
+      c.likes += c.liked ? 1 : -1;
+      likeBtn.classList.toggle('liked', c.liked);
+      likeBtn.innerHTML = `${c.liked ? icons.heartFill : icons.heart}<span class="like-count">${c.likes}</span>`;
+      return;
+    }
+
+    const toggle = event.target.closest('.reply-toggle');
+    if (toggle) {
+      const id = Number(toggle.dataset.id);
+      const c = state.find(item => item.id === id);
+      const commentEl = toggle.closest('.comment');
+      const repliesEl = commentEl.querySelector('.replies');
+      const label = toggle.querySelector('.label');
+      if (c.loading) return;
+      const isOpen = repliesEl.classList.contains('open');
+      if (isOpen) {
+        repliesEl.classList.remove('open');
+        toggle.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+        label.textContent = `展开 ${c.rcount} 条回复`;
+        return;
+      }
+      c.loading = true;
+      toggle.disabled = true;
+      toggle.classList.add('loading');
+      label.textContent = '正在加载回复…';
+      window.setTimeout(() => {
+        c.loading = false;
+        toggle.disabled = false;
+        toggle.classList.remove('loading');
+        toggle.classList.add('open');
+        toggle.setAttribute('aria-expanded', 'true');
+        label.textContent = '收起回复';
+        repliesEl.classList.add('open');
+      }, 320);
+      return;
+    }
+
+    const moreBtn = event.target.closest('.more-btn');
+    if (moreBtn) {
+      if (moreBtn.disabled) return;
+      const id = Number(moreBtn.dataset.id);
+      const c = state.find(item => item.id === id);
+      const commentEl = moreBtn.closest('.comment');
+      const thread = commentEl.querySelector('.thread');
+      const moreWrap = moreBtn.closest('.more-wrap');
+      const label = moreBtn.querySelector('.more-label');
+      moreBtn.disabled = true;
+      moreBtn.classList.add('loading');
+      label.textContent = '正在加载…';
+      window.setTimeout(() => {
+        const next = c.replies.slice(c.loaded);
+        c.loaded = c.replies.length;
+        moreWrap.insertAdjacentHTML('beforebegin', next.map(replyHtml).join(''));
+        moreWrap.remove();
+      }, 300);
+    }
+  });
+
+  // Controls
+  const zoneBtn = document.getElementById('zoneBtn');
+  const themeBtn = document.getElementById('themeBtn');
+  const zoneLabel = () => `<span>${icons.zones}</span>${document.body.classList.contains('show-zones') ? '隐藏可点热区' : '显示可点热区'}`;
+  const themeLabel = () => `<span>${document.body.classList.contains('dark') ? icons.sun : icons.moon}</span>${document.body.classList.contains('dark') ? '浅色预览' : '深色预览'}`;
+  zoneBtn.innerHTML = zoneLabel();
+  themeBtn.innerHTML = themeLabel();
+  zoneBtn.addEventListener('click', () => {
+    document.body.classList.toggle('show-zones');
+    zoneBtn.classList.toggle('on');
+    zoneBtn.setAttribute('aria-pressed', String(document.body.classList.contains('show-zones')));
+    zoneBtn.innerHTML = zoneLabel();
+  });
+  themeBtn.addEventListener('click', () => {
+    document.body.classList.toggle('dark');
+    themeBtn.classList.toggle('on');
+    themeBtn.setAttribute('aria-pressed', String(document.body.classList.contains('dark')));
+    themeBtn.innerHTML = themeLabel();
+  });
+
+  render();
+
+  // Preview helper: open the first thread when the page is loaded with #expanded.
+  if (location.hash === '#expanded') {
+    window.setTimeout(() => {
+      const firstToggle = commentsEl.querySelector('.reply-toggle');
+      if (firstToggle) firstToggle.click();
+    }, 80);
+  }
+</script>
+</body>
+</html>

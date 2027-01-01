@@ -1415,10 +1415,14 @@
    "type": "function",
    "function": {
     "name": "dynamic",
-    "description": "读取当前账号的关注动态。offset 传上一页返回的 next_offset 可继续翻页。",
+    "description": "读取动态。不传 mid 读取当前账号的关注动态；传 mid 则读取该 UP 主主页发布的动态（文字、图文、视频分享、专栏等）。offset 传上一页返回的 offset 可继续翻页。",
     "parameters": {
      "type": "object",
      "properties": {
+      "mid": {
+       "type": "integer",
+       "description": "UP 主的 mid / UID；省略时读关注动态。"
+      },
       "limit": {
        "type": "integer",
        "minimum": 1,

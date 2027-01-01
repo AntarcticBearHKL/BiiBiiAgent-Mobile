@@ -250,11 +250,11 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
         addSectionLabel("首页");
         LinearLayout home = addGroup();
-        this.layoutValue = addNavRow(home, R.drawable.ic_nav_home, "首页布局", null,
+        this.layoutValue = addNavRow(home, R.drawable.ic_setting_layout, "首页布局", null,
                 this.layoutLabels[HomeFeedLayout.displayIndex(this.context)], () -> showLayoutDrawer());
-        this.storyValue = addNavRow(home, R.drawable.ic_player_more, "抖音模式", null,
+        this.storyValue = addNavRow(home, R.drawable.ic_setting_immersive, "抖音模式", null,
                 this.storyLabels[HomeFeedLayout.storyIndex(this.context)], () -> showStoryDrawer());
-        addSwitchRow(home, R.drawable.ic_nav_follow, "过滤看过的", null,
+        addSwitchRow(home, R.drawable.ic_setting_filter_watched, "过滤看过的", null,
                 FeedFilterSettings.filterWatched(this.context),
                 (view, checked) -> {
                     FeedFilterSettings.setFilterWatched(this.context, checked);
@@ -265,23 +265,23 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
         addSectionLabel("播放");
         LinearLayout play = addGroup();
-        this.orientationValue = addNavRow(play, R.drawable.ic_mock_orientation, "播放方向",
+        this.orientationValue = addNavRow(play, R.drawable.ic_setting_orientation, "播放方向",
                 "自由模式自动旋转，弹窗模式先询问", PlaybackOrientation.label(this.context),
                 () -> showOrientationDrawer(), GUIDE_LANDSCAPE_SWIPE);
-        this.qualityValue = addNavRow(play, R.drawable.ic_mock_quality, "默认画质", null,
+        this.qualityValue = addNavRow(play, R.drawable.ic_setting_quality, "默认画质", null,
                 qualityLabel(NativeTheme.quality(this.context)), () -> showQualityDrawer());
-        this.defaultTabValue = addNavRow(play, R.drawable.ic_player_tab_detail, "默认标签页",
+        this.defaultTabValue = addNavRow(play, R.drawable.ic_setting_default_tab, "默认标签页",
                 "进入视频后默认显示的底部标签", PlaybackSettings.defaultVideoTabLabel(this.context),
                 () -> showDefaultVideoTabDrawer());
-        addSwitchRow(play, R.drawable.ic_mock_autoplay, "进入视频自动播放", null,
+        addSwitchRow(play, R.drawable.ic_setting_autoplay, "进入视频自动播放", null,
                 PlaybackSettings.autoPlay(this.context),
                 (view, checked) -> PlaybackSettings.setAutoPlay(this.context, checked));
-        this.adSkipValue = addNavRow(play, R.drawable.ic_mock_adskip, "广告跳过", "当前视频仅触发一次",
+        this.adSkipValue = addNavRow(play, R.drawable.ic_setting_ad_skip, "广告跳过", "当前视频仅触发一次",
                 adSkipLabel(), () -> showAdSkipDrawer());
-        addSwitchRow(play, R.drawable.ic_mock_pip, "小窗播放", null,
+        addSwitchRow(play, R.drawable.ic_setting_pip, "小窗播放", null,
                 PlaybackSettings.pip(this.context),
                 (view, checked) -> PlaybackSettings.setPip(this.context, checked));
-        addSwitchRow(play, R.drawable.ic_mock_lockscreen, "锁屏播放", null,
+        addSwitchRow(play, R.drawable.ic_setting_lock_play, "锁屏播放", null,
                 PlaybackSettings.lockScreen(this.context),
                 (view, checked) -> {
                     PlaybackSettings.setLockScreen(this.context, checked);
@@ -290,13 +290,13 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
         addSectionLabel("搜索");
         LinearLayout search = addGroup();
-        addSwitchRow(search, R.drawable.ic_nav_search, "搜索页面显示热搜",
+        addSwitchRow(search, R.drawable.ic_setting_hot_search, "搜索页面显示热搜",
                 "关闭后只显示搜索记录，底部仅保留一个选项", SearchView.showHot(this.context),
                 (view, checked) -> SearchView.setShowHot(this.context, checked));
 
         addSectionLabel("模型与智能");
         LinearLayout model = addGroup();
-        this.providerValue = addNavRow(model, R.drawable.ic_mock_model, "模型接入", "管理服务商、模型与密钥",
+        this.providerValue = addNavRow(model, R.drawable.ic_setting_model, "模型接入", "管理服务商、模型与密钥",
                 providerSummaryLabel(), () -> ProviderSettingsActivity.open(this.context));
 
         addAudioSection();
@@ -304,16 +304,16 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
 
         addSectionLabel("系统与帮助");
         LinearLayout system = addGroup();
-        this.cacheValue = addNavRow(system, R.drawable.ic_mock_trash, "缓存管理",
+        this.cacheValue = addNavRow(system, R.drawable.ic_setting_cache, "缓存管理",
                 "当前占用 " + CacheManager.format(CacheManager.totalSize(this.context)),
                 CacheManager.format(CacheManager.totalSize(this.context)), this::showCachePanel);
-        TextView resetValue = addNavRow(system, R.drawable.ic_mock_guide, "重置教程", "重新显示播放器与首页引导",
+        TextView resetValue = addNavRow(system, R.drawable.ic_setting_tutorial, "重置教程", "重新显示播放器与首页引导",
                 "重置", () -> {
                     this.host.settingsResetTutorials();
                     Toast.makeText(this.context, "教程已重置", Toast.LENGTH_SHORT).show();
                 });
         resetValue.setText("重置");
-        addNavRow(system, R.drawable.ic_mock_export, "导出诊断日志", "包含最近运行信息与设备状态",
+        addNavRow(system, R.drawable.ic_setting_diagnostics, "导出诊断日志", "包含最近运行信息与设备状态",
                 "导出", () -> {
                     if (this.context instanceof Activity) {
                         Diagnostics.exportAndShare((Activity) this.context);
@@ -321,7 +321,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
                         Toast.makeText(this.context, "请在应用内打开设置后导出", Toast.LENGTH_SHORT).show();
                     }
                 });
-        addNavRow(system, R.drawable.ic_mock_update, "检查更新",
+        addNavRow(system, R.drawable.ic_setting_update, "检查更新",
                 "当前版本 " + UpdateManager.currentVersion(this.context), "检查",
                 () -> UpdateManager.manualCheck(this.context));
     }
@@ -555,7 +555,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     }
 
     private void addThemeRow(LinearLayout group) {
-        LinearLayout row = buildRowShell(R.drawable.ic_mock_theme, "色彩主题", null);
+        LinearLayout row = buildRowShell(R.drawable.ic_setting_theme, "色彩主题", null);
         LinearLayout seg = new LinearLayout(this.context);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -591,7 +591,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         final List<SettingsFlatSwitch> subSwitches = new ArrayList<>();
         final List<TextView> introButtons = new ArrayList<>();
 
-        LinearLayout masterRow = buildRowShell(R.drawable.ic_mock_modeswipe, "单手模式",
+        LinearLayout masterRow = buildRowShell(R.drawable.ic_setting_one_hand, "单手模式",
                 "开启后可使用以下单手操作");
         final SettingsFlatSwitch masterSw = new SettingsFlatSwitch(this.context,
                 PlaybackSettings.oneHandMode(this.context));
@@ -604,23 +604,23 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
         });
         addRowToGroup(group, masterRow, true);
 
-        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_mock_modeswipe,
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_setting_half_full,
                 "滑动切换半屏 / 全屏", "竖屏视频界面左右、上下滑动切换",
                 PlaybackSettings.modeSwipeRaw(this.context),
                 (view, checked) -> PlaybackSettings.setModeSwipe(this.context, checked),
                 GUIDE_EDGE_SWIPE);
-        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_nav_search,
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_setting_search_swipe,
                 "首页滑动打开搜索", "首页左右边缘向内滑动打开搜索",
                 PlaybackSettings.searchSwipeRaw(this.context),
                 (view, checked) -> PlaybackSettings.setSearchSwipe(this.context, checked),
                 GUIDE_SEARCH);
-        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_player_tab_detail,
+        addOneHandSwitchRow(group, subRows, subSwitches, introButtons, R.drawable.ic_setting_tab_swipe,
                 "底部滑动切换标签", "半屏视频下方区域左右滑动切换标签",
                 PlaybackSettings.bottomTabSwipeRaw(this.context),
                 (view, checked) -> PlaybackSettings.setBottomTabSwipe(this.context, checked),
                 0);
         final SettingsFlatSwitch frictionSw = addOneHandSwitchRow(group, subRows, subSwitches, introButtons,
-                R.drawable.ic_mock_friction, "无摩擦模式", "首页自动滚动，减少手动操作",
+                R.drawable.ic_setting_frictionless, "无摩擦模式", "首页自动滚动，减少手动操作",
                 FrictionlessSettings.rawEnabled(this.context),
                 (view, checked) -> FrictionlessSettings.setEnabled(this.context, checked),
                 GUIDE_FRICTIONLESS);
@@ -733,7 +733,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
             updateEqualizerChips(chips, fx, curve);
         });
         final LinearLayout[] eqBody = new LinearLayout[1];
-        addSwitchRow(eqGroup, R.drawable.ic_mock_audio, "均衡器", "开启后可调整频段与预设",
+        addSwitchRow(eqGroup, R.drawable.ic_setting_equalizer, "均衡器", "开启后可调整频段与预设",
                 fx.isEnabled(), (view, checked) -> {
                     fx.setEnabled(checked);
                     curve.setEnabled(checked);
@@ -767,7 +767,7 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
             fx.setPreamp(db);
             gain.setValueText(audioDb(db));
         });
-        SettingsFlatSwitch unifySwitch = addSwitchRow(volumeGroup, R.drawable.ic_mock_audio, "音量统一",
+        SettingsFlatSwitch unifySwitch = addSwitchRow(volumeGroup, R.drawable.ic_setting_volume_level, "音量统一",
                 "平衡不同视频之间的响度", fx.isUnify(), null);
         unify.setEnabled(fx.isUnify());
         unify.setAlpha(fx.isUnify() ? 1f : 0.38f);
@@ -856,10 +856,10 @@ final class SettingsHomeView extends FrameLayout implements PlaybackOrientation.
     private void addDanmakuSection() {
         addSectionLabel("弹幕");
         LinearLayout group = addGroup();
-        addSwitchRow(group, R.drawable.ic_player_danmaku, "弹幕显示", null,
+        addSwitchRow(group, R.drawable.ic_setting_danmaku, "弹幕显示", null,
                 DanmakuSettings.enabled(this.context),
                 (view, checked) -> DanmakuSettings.setEnabled(this.context, checked));
-        this.danmakuWeightValue = addNavRow(group, R.drawable.ic_player_danmaku, "字体粗细", null,
+        this.danmakuWeightValue = addNavRow(group, R.drawable.ic_setting_text_weight, "字体粗细", null,
                 DanmakuSettings.weightLabel(DanmakuSettings.weight(this.context)),
                 () -> showDanmakuWeightDrawer());
         addDanmakuSlider(group, "不透明度", 0f, 100f, 1f, DanmakuSettings.opacity(this.context),

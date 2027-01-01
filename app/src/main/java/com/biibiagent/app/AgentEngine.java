@@ -78,6 +78,12 @@ final class AgentEngine {
     });
     private final HashSet<String> chatDetailLoading = new HashSet<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private String turnContext = "";
+
+    /** One-shot system context applied to the next new user turn (e.g. the UP page scope). */
+    void setTurnContext(String value) {
+        this.turnContext = value == null ? "" : value.trim();
+    }
 
     private static final class ChatRun {
         final String chatId;
@@ -554,6 +560,10 @@ final class AgentEngine {
             chat.model = configuredModel();
             if (chat.systemPrompt == null || chat.systemPrompt.trim().isEmpty()) {
                 chat.systemPrompt = AgentAssets.systemPrompt();
+            }
+            if (this.turnContext != null && !this.turnContext.isEmpty()) {
+                chat.systemPrompt = chat.systemPrompt + "\n\n" + this.turnContext;
+                this.turnContext = "";
             }
             if (chat.title == null || chat.title.trim().isEmpty()) chat.title = chatTitle(text);
             long now = System.currentTimeMillis();

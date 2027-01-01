@@ -20,7 +20,9 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RotateDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.graphics.drawable.TransitionDrawable;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -155,7 +157,7 @@ final class CommentsPanelView extends FrameLayout {
     private final TextView status;
     private long swipeLastAt;
     private float swipeLastX;
-    private IntConsumer swipeListener;
+    private TabSwipeListener swipeListener;
     private float swipeStartX;
     private float swipeStartY;
     private float swipeVelocityX;
@@ -387,7 +389,7 @@ final class CommentsPanelView extends FrameLayout {
         this.status.setTranslationY(-value / 2.0f);
     }
 
-    void setOnSwipeListener(IntConsumer value) {
+    void setOnSwipeListener(TabSwipeListener value) {
         this.swipeListener = value;
     }
 
@@ -541,7 +543,9 @@ final class CommentsPanelView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void load(final boolean reset) {
-        if (this.loading) {
+        // A reset (e.g. right after sending a comment) must preempt an in-flight
+        // request instead of being ignored; otherwise the list would stay stale.
+        if (!reset && this.loading) {
             return;
         }
         if (!this.hasMore && !reset) {
@@ -560,6 +564,7 @@ final class CommentsPanelView extends FrameLayout {
             this.main.removeCallbacks(this.replyPrefetchPump);
         }
         this.loading = true;
+        final int requestGeneration = this.commentsGeneration;
         if (this.adapter.getItemCount() == 0) {
             this.status.setText("正在加载评论…");
             this.status.setVisibility(0);
@@ -570,26 +575,26 @@ final class CommentsPanelView extends FrameLayout {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda3
             @Override // java.lang.Runnable
             public final void run() {
-                this.f$0.lambda$load$4(requestPage, requestSort, reset);
+                this.f$0.lambda$load$4(requestPage, requestSort, reset, requestGeneration);
             }
         });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$load$4(int requestPage, int requestSort, final boolean reset) {
+    public /* synthetic */ void lambda$load$4(int requestPage, int requestSort, final boolean reset, final int requestGeneration) {
         final JSONObject value = this.extras.comments(this.aid, requestPage, requestSort, this.commentType);
         this.main.post(new Runnable() {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda5
             @Override // java.lang.Runnable
             public final void run() {
-                this.f$0.lambda$load$3(value, reset);
+                this.f$0.lambda$load$3(value, reset, requestGeneration);
             }
         });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$load$3(JSONObject value, boolean reset) {
-        if (this.destroyed) {
+    public /* synthetic */ void lambda$load$3(JSONObject value, boolean reset, int requestGeneration) {
+        if (this.destroyed || requestGeneration != this.commentsGeneration) {
             return;
         }
         this.loading = false;
@@ -702,13 +707,30 @@ final class CommentsPanelView extends FrameLayout {
             load(true);
             return;
         }
-        // Drop the cached reply page for this thread, then expand it again so the
-        // newly sent reply is fetched together with its updated count.
-        this.replyStates.remove(Long.valueOf(rootRpid));
+        // Refresh only this comment's reply thread: drop its cached page and any
+        // queued prefetch, then immediately fetch page 1 in the expanded state.
+        ReplyState previous = this.replyStates.remove(Long.valueOf(rootRpid));
         this.prefetchedReplies.remove(Long.valueOf(rootRpid));
-        root.rcount += 1;
-        notifyLikeChanged(rootRpid);
-        toggleReplies(root);
+        for (java.util.Iterator<CommentItem> it = this.replyPrefetchQueue.iterator(); it.hasNext(); ) {
+            CommentItem queued = it.next();
+            if (queued != null && queued.rpid == rootRpid) it.remove();
+        }
+        int total = root.rcount + 1;
+        if (previous != null) total = Math.max(total, previous.total + 1);
+        root.rcount = Math.max(root.rcount, total);
+        ReplyState fresh = new ReplyState();
+        fresh.total = total;
+        fresh.expanded = true;
+        fresh.pendingExpand = true;
+        fresh.userLoading = true;
+        this.replyStates.put(Long.valueOf(rootRpid), fresh);
+        notifyCommentChanged(rootRpid);
+        RecyclerView.ViewHolder holder = this.list.findViewHolderForItemId(rootRpid);
+        if (holder instanceof CommentHolder) {
+            ((CommentHolder) holder).row.setReplyLoading(true);
+        }
+        updateReplyToggleRow(rootRpid);
+        fetchReplyPage(rootRpid, 1, true);
     }
 
     private void notifyLikeChanged(long rpid) {
@@ -967,6 +989,7 @@ final class CommentsPanelView extends FrameLayout {
             return;
         }
         final int generation = this.commentsGeneration;
+        final int token = ++state.token;
         state.loading = true;
         if (!prefetch) {
             state.userLoading = true;
@@ -983,32 +1006,33 @@ final class CommentsPanelView extends FrameLayout {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda4
             @Override // java.lang.Runnable
             public final void run() {
-                this.f$0.lambda$fetchReplyPage$6(rpid, requestPage, expand, prefetch, generation);
+                this.f$0.lambda$fetchReplyPage$6(rpid, requestPage, expand, prefetch, generation, token);
             }
         });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$fetchReplyPage$6(final long rpid, final int requestPage, final boolean expand, final boolean prefetch, final int generation) {
+    public /* synthetic */ void lambda$fetchReplyPage$6(final long rpid, final int requestPage, final boolean expand, final boolean prefetch, final int generation, final int token) {
         final JSONObject value = this.extras.commentsReplies(this.aid, rpid, requestPage, this.commentType);
         this.main.post(new Runnable() {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda0
             @Override // java.lang.Runnable
             public final void run() {
-                this.f$0.lambda$fetchReplyPage$5(rpid, expand, value, prefetch, requestPage, generation);
+                this.f$0.lambda$fetchReplyPage$5(rpid, expand, value, prefetch, requestPage, generation, token);
             }
         });
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    public /* synthetic */ void lambda$fetchReplyPage$5(long rpid, boolean expand, JSONObject value, boolean prefetch, int requestPage, int generation) {
+    public /* synthetic */ void lambda$fetchReplyPage$5(long rpid, boolean expand, JSONObject value, boolean prefetch, int requestPage, int generation, int token) {
         ReplyState current;
         boolean wantsExpand;
         if (this.destroyed || generation != this.commentsGeneration) {
+            if (prefetch) finishReplyPrefetch();
             return;
         }
         current = this.replyStates.get(Long.valueOf(rpid));
-        if (current == null) {
+        if (current == null || current.token != token) {
             if (prefetch) {
                 finishReplyPrefetch();
             }
@@ -1221,8 +1245,9 @@ final class CommentsPanelView extends FrameLayout {
     }
 
     private void trackSwipeVelocity(MotionEvent event) {
-        long now = System.currentTimeMillis();
-        float x = event.getX();
+        long now = event.getEventTime();
+        // Raw X: the host translates this view while dragging, so local getX() would feed back into itself.
+        float x = event.getRawX();
         long dt = now - this.swipeLastAt;
         if (dt > 0) {
             float step = x - this.swipeLastX;
@@ -1245,18 +1270,18 @@ final class CommentsPanelView extends FrameLayout {
                 setScaleX(1.0f);
                 setScaleY(1.0f);
                 setAlpha(1.0f);
-                this.swipeStartX = event.getX();
+                this.swipeStartX = event.getRawX();
                 this.swipeStartY = event.getY();
                 this.swipeLastX = this.swipeStartX;
                 this.swipeVelocityX = 0.0f;
-                this.swipeLastAt = System.currentTimeMillis();
+                this.swipeLastAt = event.getEventTime();
                 this.swiping = false;
                 return false;
             case 1:
             default:
                 return false;
             case 2:
-                float dx = event.getX() - this.swipeStartX;
+                float dx = event.getRawX() - this.swipeStartX;
                 float dy = event.getY() - this.swipeStartY;
                 if (this.swiping || Math.abs(dx) <= NativeTheme.dp(this.context, 24.0f) || Math.abs(dx) <= Math.abs(dy) * 1.4f) {
                     return false;
@@ -1275,33 +1300,32 @@ final class CommentsPanelView extends FrameLayout {
             case 1:
             case 3:
                 trackSwipeVelocity(event);
-                int width = Math.max(1, getWidth());
-                float upDx = event.getX() - this.swipeStartX;
-                boolean horizontal = Math.abs(upDx) > ((float) width) * 0.16f || Math.abs(this.swipeVelocityX) > 420.0f;
-                float direction = Math.abs(upDx) > 2.0f ? upDx : this.swipeVelocityX;
+                float upDx = event.getRawX() - this.swipeStartX;
                 boolean cancelled = event.getActionMasked() == 3;
                 this.swiping = false;
-                if (horizontal && !cancelled) {
-                    if (this.dismissListener != null) {
+                if (this.dismissListener != null) {
+                    int width = Math.max(1, getWidth());
+                    boolean horizontal = Math.abs(upDx) > ((float) width) * 0.16f || Math.abs(this.swipeVelocityX) > 420.0f;
+                    float direction = Math.abs(upDx) > 2.0f ? upDx : this.swipeVelocityX;
+                    if (horizontal && !cancelled) {
                         springBackFromSwipe();
                         performHapticFeedback(1);
                         switchSort(direction < 0.0f ? 1 : 0);
-                    } else if (this.swipeListener != null) {
-                        // The host owns the adjacent-tab slide. Reset in place
-                        // instead of starting a competing spring animation.
-                        animate().cancel();
-                        setTranslationX(0.0f);
-                        setScaleX(1.0f);
-                        setScaleY(1.0f);
-                        setAlpha(1.0f);
-                        this.swipeListener.accept(upDx < 0.0f ? 1 : -1);
+                    } else if (getTranslationX() != 0.0f) {
+                        springBackFromSwipe();
                     }
+                } else if (this.swipeListener != null) {
+                    // The host owns the adjacent-tab slide and settles it after the finger lifts.
+                    this.swipeListener.onTabSwipeEnd(upDx, this.swipeVelocityX, cancelled);
                 } else if (getTranslationX() != 0.0f) {
                     springBackFromSwipe();
                 }
                 return true;
             case 2:
                 trackSwipeVelocity(event);
+                if (this.swipeListener != null && this.dismissListener == null) {
+                    this.swipeListener.onTabSwipeDrag(event.getRawX() - this.swipeStartX, this.swipeVelocityX);
+                }
                 return true;
             default:
                 return true;
@@ -1700,6 +1724,7 @@ final class CommentsPanelView extends FrameLayout {
         boolean serverMore;
         int total;
         int visible;
+        int token;
 
         private ReplyState() {
             this.items = new ArrayList();
@@ -2828,6 +2853,32 @@ final class CommentsPanelView extends FrameLayout {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    private static int replySoftBg(Context context) {
+        return NativeTheme.isDark(context) ? 0x26FB7299 : 0xFFFFECF1;
+    }
+
+    private static int replyChipBg(Context context) {
+        return NativeTheme.isDark(context) ? 0xFF1B1B1F : 0xFFF3F4F6;
+    }
+
+    private static int replyAccentText(Context context) {
+        return NativeTheme.isDark(context) ? 0xFFFF8FB0 : 0xFFD6336C;
+    }
+
+    private static Drawable replyToggleBackground(Context context, boolean open) {
+        int pressed = replyChipBg(context);
+        float radius = NativeTheme.dp(context, 10.0f);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, NativeTheme.rounded(pressed, radius));
+        states.addState(new int[0], NativeTheme.rounded(0, radius));
+        return states;
+    }
+
+    private static Drawable replyThreadBackground(Context context) {
+        // Replies sit directly in the comment text column: no rail, card or divider.
+        return NativeTheme.rounded(0, 0.0f);
+    }
+
     static final class ReplyRow extends LinearLayout {
         private final ImageView avatar;
         private final ImageStrip imageStrip;
@@ -2843,7 +2894,9 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(1);
             // Replies align with the comment's content column: 18 + avatar 36 + gap 11 = 65dp.
-            setPadding(NativeTheme.dp(context, 65.0f), 0, NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 8.0f));
+            // No rail or card: breathing room and a hairline above each reply do the separation.
+            setPadding(NativeTheme.dp(context, 65.0f), 0, NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 14.0f));
+            setBackground(replyThreadBackground(context));
             setOnLongClickListener(new OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View v) {
@@ -2909,10 +2962,10 @@ final class CommentsPanelView extends FrameLayout {
             this.message = new JustifiedTextView(context);
             this.message.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-620756992));
             this.message.setTextSize(2, 15.0f);
-            NativeTheme.applyIosLineHeight(this.message, 25.0f);
+            NativeTheme.applyIosLineHeight(this.message, 26.0f);
             this.message.setLetterSpacing(0.012f);
             LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(-1, -2);
-            messageParams.topMargin = NativeTheme.dp(context, 8.0f);
+            messageParams.topMargin = NativeTheme.dp(context, 9.0f);
             addView(this.message, messageParams);
             this.imageStrip = new ImageStrip(context);
             LinearLayout.LayoutParams stripParams = new LinearLayout.LayoutParams(-1, -2);
@@ -2926,7 +2979,7 @@ final class CommentsPanelView extends FrameLayout {
             ViewGroup.LayoutParams params = getLayoutParams();
             if (params instanceof RecyclerView.LayoutParams) {
                 RecyclerView.LayoutParams rowParams = (RecyclerView.LayoutParams) params;
-                rowParams.topMargin = NativeTheme.dp(getContext(), 2.0f);
+                rowParams.topMargin = 0;
                 setLayoutParams(rowParams);
             }
             this.name.setText(CommentRow.nameWithLocation(getContext(), item.user, item.location, 14f, 11f));
@@ -2982,12 +3035,16 @@ final class CommentsPanelView extends FrameLayout {
         private boolean linkDown;
         private RunnableAction onCollapseReplies;
         private final LinearLayout repliesStack;
+        private final LinearLayout replyToggle;
+        private final FrameLayout replyIconWrap;
+        private final ImageView replyGlyph;
+        private final ImageView replySpinnerView;
+        private final ImageView replyChevron;
         private final TextView replyCount;
-        private final Drawable replyIcon;
-        private final Drawable replyIconMuted;
         private boolean replyLoading;
         private final RotateDrawable replySpinner;
         private final ValueAnimator replySpinnerAnimator;
+        private final View actionSpace;
         private final View separator;
         private final TextView time;
         private int timeIconColor = Integer.MIN_VALUE;
@@ -3001,12 +3058,12 @@ final class CommentsPanelView extends FrameLayout {
             super(context);
             setOrientation(1);
             setBackgroundColor(0);
-            setPadding(NativeTheme.dp(context, 18.0f), 0, NativeTheme.dp(context, 18.0f), 0);
+            setPadding(NativeTheme.dp(context, 18.0f), 0, NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 4.0f));
 
             LinearLayout contentRow = new LinearLayout(context);
             contentRow.setOrientation(0);
             contentRow.setGravity(Gravity.TOP);
-            contentRow.setPadding(0, NativeTheme.dp(context, 15.0f), 0, NativeTheme.dp(context, 1.0f));
+            contentRow.setPadding(0, NativeTheme.dp(context, 19.0f), 0, NativeTheme.dp(context, 2.0f));
             addView(contentRow, new LinearLayout.LayoutParams(-1, -2));
 
             this.avatar = new ImageView(context);
@@ -3080,14 +3137,56 @@ final class CommentsPanelView extends FrameLayout {
             });
             // Likes take the old top-right publish-time slot.
             metaRow.addView(this.likes, new LinearLayout.LayoutParams(-2, -2));
-            this.replyCount = metric(context);
-            this.replyIcon = CommentsPanelView.tinted(context, R.drawable.ic_comment_bubble, NativeTheme.TAB_PINK);
-            this.replyIconMuted = CommentsPanelView.tinted(context, R.drawable.ic_comment_bubble, NativeTheme.tertiary(context));
+            this.replyToggle = new LinearLayout(context);
+            this.replyToggle.setOrientation(0);
+            this.replyToggle.setGravity(Gravity.CENTER_VERTICAL);
+            this.replyToggle.setMinimumHeight(NativeTheme.dp(context, 44.0f));
+            this.replyToggle.setBackground(replyToggleBackground(context, false));
+            this.replyToggle.setClickable(true);
+            this.replyToggle.setFocusable(true);
+            this.replyToggle.setContentDescription("展开或收起回复");
+
+            this.replyIconWrap = new FrameLayout(context);
+            this.replyGlyph = new ImageView(context);
+            this.replyGlyph.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            this.replyGlyph.setImageDrawable(CommentsPanelView.tinted(context, R.drawable.ic_reply_bubble, NativeTheme.TAB_PINK));
+            this.replyIconWrap.addView(this.replyGlyph,
+                    new FrameLayout.LayoutParams(NativeTheme.dp(context, 13.0f), NativeTheme.dp(context, 13.0f), Gravity.CENTER));
+
             this.replySpinner = new RotateDrawable();
-            this.replySpinner.setDrawable(this.replyIcon);
+            this.replySpinner.setDrawable(CommentsPanelView.tinted(context, R.drawable.ic_reply_bubble, -1));
             this.replySpinner.setPivotX(0.5f);
             this.replySpinner.setPivotY(0.5f);
             this.replySpinner.setLevel(0);
+            this.replySpinnerView = new ImageView(context);
+            this.replySpinnerView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            this.replySpinnerView.setImageDrawable(this.replySpinner);
+            this.replySpinnerView.setVisibility(8);
+            this.replyIconWrap.addView(this.replySpinnerView,
+                    new FrameLayout.LayoutParams(NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 12.0f), Gravity.CENTER));
+            this.replyToggle.addView(this.replyIconWrap,
+                    new LinearLayout.LayoutParams(NativeTheme.dp(context, 14.0f), NativeTheme.dp(context, 14.0f)));
+
+            this.replyCount = new TextView(context);
+            this.replyCount.setTextColor(replyAccentText(context));
+            // Keep the label and icons on the same visual scale as the publish time.
+            this.replyCount.setTextSize(2, 12.0f);
+            this.replyCount.setTypeface(NativeTheme.titleTypeface());
+            this.replyCount.setSingleLine(true);
+            this.replyCount.setIncludeFontPadding(false);
+            this.replyCount.setGravity(Gravity.CENTER_VERTICAL);
+            this.replyCount.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams replyLabelLp = new LinearLayout.LayoutParams(-2, -2);
+            replyLabelLp.leftMargin = NativeTheme.dp(context, 5.0f);
+            this.replyToggle.addView(this.replyCount, replyLabelLp);
+
+            this.replyChevron = new ImageView(context);
+            this.replyChevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            this.replyChevron.setImageDrawable(CommentsPanelView.tinted(context, R.drawable.ic_chevron_down_line, NativeTheme.TAB_PINK));
+            LinearLayout.LayoutParams replyChevronLp = new LinearLayout.LayoutParams(NativeTheme.dp(context, 12.0f), NativeTheme.dp(context, 12.0f));
+            replyChevronLp.leftMargin = NativeTheme.dp(context, 2.0f);
+            this.replyToggle.addView(this.replyChevron, replyChevronLp);
+
             this.replySpinnerAnimator = ValueAnimator.ofInt(0, 10000);
             this.replySpinnerAnimator.setDuration(900L);
             this.replySpinnerAnimator.setRepeatCount(ValueAnimator.INFINITE);
@@ -3098,16 +3197,15 @@ final class CommentsPanelView extends FrameLayout {
                     CommentRow.this.replySpinner.setLevel(((Integer) animation.getAnimatedValue()).intValue());
                 }
             });
-            this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(this.replyIcon, (Drawable) null, (Drawable) null, (Drawable) null);
 
             this.message = new JustifiedTextView(context);
             this.message.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-436207616));
             this.message.setTextSize(2, 15.0f);
-            NativeTheme.applyIosLineHeight(this.message, 24.0f);
+            NativeTheme.applyIosLineHeight(this.message, 26.0f);
             this.message.setLetterSpacing(0.015f);
             this.message.setPadding(0, 0, 0, 0);
             LinearLayout.LayoutParams messageLp = new LinearLayout.LayoutParams(-1, -2);
-            messageLp.topMargin = NativeTheme.dp(context, 4.0f);
+            messageLp.topMargin = NativeTheme.dp(context, 7.0f);
             body.addView(this.message, messageLp);
             this.message.setOnTouchListener(new OnTouchListener() {
                 @Override
@@ -3144,20 +3242,19 @@ final class CommentsPanelView extends FrameLayout {
             actionsRow.setGravity(Gravity.CENTER_VERTICAL);
             actionsRow.setBaselineAligned(false);
             LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
-            actionsLp.topMargin = NativeTheme.dp(context, 2.0f);
+            actionsLp.topMargin = 0;
             body.addView(actionsRow, actionsLp);
-            // Bottom-left reply control replaces the old like position; publish
-            // time moves to the bottom-right slot.
-            this.replyCount.setClickable(true);
-            this.replyCount.setFocusable(true);
-            this.replyCount.setPadding(0, NativeTheme.dp(context, 5.0f), 0, NativeTheme.dp(context, 5.0f));
-            this.replyCount.setOnClickListener(new OnClickListener() {
+            // The whole text-column row is tappable (44dp high); the publish time
+            // stays at the far right. With zero replies the toggle is hidden and
+            // actionSpace pushes the time to the same right edge.
+            this.replyToggle.setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     if (CommentRow.this.replyState != null
                         && (CommentRow.this.replyState.loading || CommentRow.this.replyState.userLoading || CommentRow.this.replyState.pendingExpand)) {
                         return;
                     }
+                    Haptics.tap(v);
                     // This control only opens or collapses the whole reply
                     // thread; paging lives at the bottom of the replies.
                     if (CommentRow.this.onToggle != null) {
@@ -3165,10 +3262,13 @@ final class CommentsPanelView extends FrameLayout {
                     }
                 }
             });
-            actionsRow.addView(this.replyCount, new LinearLayout.LayoutParams(-2, -2));
-            View actionSpace = new View(context);
-            actionsRow.addView(actionSpace, new LinearLayout.LayoutParams(0, 1, 1.0f));
-            actionsRow.addView(this.time, new LinearLayout.LayoutParams(-2, -2));
+            actionsRow.addView(this.replyToggle, new LinearLayout.LayoutParams(0, NativeTheme.dp(context, 44.0f), 1.0f));
+            this.actionSpace = new View(context);
+            this.actionSpace.setVisibility(8);
+            actionsRow.addView(this.actionSpace, new LinearLayout.LayoutParams(0, 1, 1.0f));
+            LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(-2, -2);
+            timeLp.leftMargin = NativeTheme.dp(context, 6.0f);
+            actionsRow.addView(this.time, timeLp);
 
             this.repliesStack = new LinearLayout(context);
             this.repliesStack.setOrientation(1);
@@ -3212,17 +3312,20 @@ final class CommentsPanelView extends FrameLayout {
                 return;
             }
             this.replyLoading = loading;
+            if (this.replyGlyph != null) {
+                this.replyGlyph.setVisibility(loading ? GONE : VISIBLE);
+            }
+            if (this.replySpinnerView != null) {
+                this.replySpinnerView.setVisibility(loading ? VISIBLE : GONE);
+            }
             if (loading) {
-                this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(this.replySpinner, (Drawable) null, (Drawable) null, (Drawable) null);
+                this.replySpinner.setLevel(0);
                 if (!this.replySpinnerAnimator.isStarted()) {
                     this.replySpinnerAnimator.start();
                 }
-                this.replyCount.setAlpha(0.7f);
             } else {
                 this.replySpinnerAnimator.cancel();
                 this.replySpinner.setLevel(0);
-                this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(this.replyIcon, (Drawable) null, (Drawable) null, (Drawable) null);
-                this.replyCount.setAlpha(1.0f);
             }
         }
 
@@ -3274,8 +3377,9 @@ final class CommentsPanelView extends FrameLayout {
                 }
             }
             int side = NativeTheme.dp(getContext(), 18.0f);
-            if (getPaddingLeft() != side || getPaddingTop() != 0 || getPaddingRight() != side || getPaddingBottom() != 0) {
-                setPadding(side, 0, side, 0);
+            int bottom = NativeTheme.dp(getContext(), 4.0f);
+            if (getPaddingLeft() != side || getPaddingTop() != 0 || getPaddingRight() != side || getPaddingBottom() != bottom) {
+                setPadding(side, 0, side, bottom);
             }
             this.boundItem = item;
             this.name.setText(nameWithLocation(getContext(), item.user, item.location, 13.5f, 10.5f));
@@ -3315,10 +3419,6 @@ final class CommentsPanelView extends FrameLayout {
             }
             boolean expandable = total > 0 || (state != null && (!state.items.isEmpty() || state.expanded));
             this.onToggle = expandable ? toggle : null;
-            this.replyCount.setText(" " + NativeTheme.count(total));
-            this.replyCount.setTextColor(NativeTheme.TAB_PINK);
-            boolean loading = state != null && state.userLoading;
-            setReplyLoading(loading);
             updateReplyAction(state);
             String nextAvatar = item.avatar == null ? "" : item.avatar;
             if (!nextAvatar.equals(this.avatarUrl)) {
@@ -3391,39 +3491,44 @@ final class CommentsPanelView extends FrameLayout {
         }
 
         void updateReplyAction(ReplyState state) {
-            if (this.replyCount == null) return;
+            if (this.replyToggle == null || this.replyCount == null) return;
             this.replyState = state;
             int total = this.boundItem == null ? 0 : this.boundItem.rcount;
             if (state != null) total = Math.max(total, state.total);
             boolean expandable = total > 0 || (state != null && (!state.items.isEmpty() || state.expanded));
             if (!expandable) {
-                this.replyCount.setVisibility(VISIBLE);
-                this.replyCount.setClickable(false);
-                this.replyCount.setFocusable(false);
-                this.replyCount.setText(" 没有回复");
-                this.replyCount.setTextColor(NativeTheme.tertiary(getContext()));
-                this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(this.replyIconMuted, (Drawable) null, (Drawable) null, (Drawable) null);
-                this.replyCount.setAlpha(1.0f);
+                // Keep the publish time at the far right; no fake "no replies" button.
+                setReplyLoading(false);
+                this.replyToggle.setVisibility(GONE);
+                this.replyToggle.setClickable(false);
+                this.replyToggle.setFocusable(false);
+                this.actionSpace.setVisibility(VISIBLE);
                 return;
             }
-            this.replyCount.setVisibility(VISIBLE);
-            this.replyCount.setClickable(true);
-            this.replyCount.setFocusable(true);
-            boolean loading = state != null && (state.loading || state.userLoading || state.pendingExpand);
+            this.replyToggle.setVisibility(VISIBLE);
+            this.replyToggle.setClickable(true);
+            this.replyToggle.setFocusable(true);
+            this.actionSpace.setVisibility(GONE);
+            boolean loading = state != null && !state.collapseRequested
+                    && (state.userLoading || state.pendingExpand);
             boolean open = state != null && state.expanded;
-            int tint = NativeTheme.tertiary(getContext());
-            // Only two labels live here: open the thread or collapse it.
-            // Loading more replies is handled by the separate row at the
-            // bottom of the reply list.
-            this.replyCount.setText(open
-                ? " 收起回复"
-                : " 展开 " + NativeTheme.count(total) + " 条回复");
-            this.replyCount.setTextColor(tint);
-            Drawable normalIcon = this.replyIconMuted;
-            this.replySpinner.setDrawable(normalIcon);
-            Drawable shownIcon = loading ? this.replySpinner : normalIcon;
-            this.replyCount.setCompoundDrawablesRelativeWithIntrinsicBounds(shownIcon, (Drawable) null, (Drawable) null, (Drawable) null);
-            this.replyCount.setAlpha(loading ? 0.7f : 1.0f);
+            setReplyLoading(loading);
+            Context ctx = getContext();
+            int secondary = NativeTheme.secondary(ctx);
+            int tertiary = NativeTheme.tertiary(ctx);
+            // No filled circle behind the icon: it stays on the same scale as the clock beside the time.
+            // Expand and collapse share the same neutral gray; no pink tint.
+            this.replyIconWrap.setBackground(null);
+            this.replyGlyph.setImageDrawable(CommentsPanelView.tinted(ctx, R.drawable.ic_reply_bubble, tertiary));
+            this.replySpinnerView.setColorFilter(secondary);
+            this.replyChevron.setImageDrawable(CommentsPanelView.tinted(ctx, R.drawable.ic_chevron_down_line, tertiary));
+            this.replyChevron.setVisibility(loading ? INVISIBLE : VISIBLE);
+            this.replyChevron.setRotation(open && !loading ? 180.0f : 0.0f);
+            this.replyCount.setText(loading
+                    ? "正在加载回复…"
+                    : (open ? "收起回复" : "展开 " + NativeTheme.count(total) + " 条回复"));
+            this.replyCount.setTextColor(secondary);
+            this.replyToggle.setBackground(replyToggleBackground(ctx, open));
         }
 
         static CharSequence nameWithLocation(Context context, String user, String rawLocation,

@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UP 主主页 · 设计原型</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --page: #F4F2F3; --panel: #FFFFFF; --tx: #17191E; --tx2: #5F636C; --tx3: #989CA5; --line: #ECEDF0; --pink: #FB7299; --accent: #D6336C;
+  }
+  html { background: var(--page); }
+  body { margin: 0; background: var(--page); color: var(--tx); font-family: "Alibaba PuHuiTi 3.0", "PuHui", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; transition: background .22s ease, color .22s ease; }
+  button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 34px 28px 54px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 28px; }
+  .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .12em; color: var(--pink); margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.35; letter-spacing: -.02em; font-weight: 700; }
+  .lead { margin: 10px 0 0; max-width: 690px; font-size: 14.5px; line-height: 1.75; color: var(--tx2); }
+  .controls { display: flex; gap: 8px; flex: none; padding-top: 24px; }
+  .ctrl { height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--panel); color: var(--tx2); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; transition: border-color .18s, color .18s, background .18s, transform .12s; }
+  .ctrl svg { width: 15px; height: 15px; flex: none; }
+  .ctrl:hover { border-color: var(--pink); color: var(--tx); }
+  .ctrl:active { transform: scale(.97); }
+  .ctrl.on { background: #FFECF1; border-color: transparent; color: #D6336C; }
+
+  .layout { display: grid; grid-template-columns: 390px minmax(300px, 1fr); gap: 32px; align-items: start; }
+  .phone-wrap { position: sticky; top: 24px; width: 390px; }
+  .phone { background: #19191C; border-radius: 50px; padding: 10px; }
+  .screen { --bg: #FFFFFF; --sheet: #FFFFFF; --tx: #17191E; --tx2: #5F636C; --tx3: #989CA5; --ln: #ECEDF0; --chip: #F3F4F6; --soft: #FFF5F8; --softPink: #FFECF1; --softPinkPressed: #FFDFE8; --accent: #D6336C; --pink: #FB7299; --grip: #D5D8DE; --media: #F6F7F9; --peek-h: 104px; position: relative; width: 100%; height: 844px; border-radius: 40px; overflow: hidden; background: var(--bg); color: var(--tx); transition: background .22s ease; }
+  .screen.dark { --bg: #000000; --sheet: #0D0D0F; --tx: #F4F5F7; --tx2: #B4B7BF; --tx3: #777B84; --ln: #24252A; --chip: #1A1B1F; --soft: #1B1115; --softPink: #2B1A21; --softPinkPressed: #38202A; --accent: #FF8FB0; --grip: #3A3C42; --media: #17181C; }
+  .screen button { color: inherit; }
+
+  .sheet { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
+
+  /* ---------- hero: follower-tier color only, no title, no extra hues ---------- */
+  .hero { position: relative; flex: none; padding: 0 16px 15px; border-radius: 0 0 28px 28px; overflow: hidden; background: linear-gradient(135deg, #EDF5EF 0%, #E1F0E7 52%, #D8ECDF 100%); color: #1D3A2D; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, .18); pointer-events: none; }
+  .hero > * { position: relative; z-index: 2; }
+  .statusbar { height: 30px; padding-top: 5px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; }
+  .sys { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; }
+  .sig { font-size: 10px; letter-spacing: -1px; }
+  .batt { position: relative; width: 20px; height: 10px; border: 1.4px solid currentColor; border-radius: 3px; display: inline-block; }
+  .batt::after { content: ""; position: absolute; right: -3px; top: 2px; width: 2px; height: 4px; border-radius: 0 1px 1px 0; background: currentColor; opacity: .7; }
+  .batt i { position: absolute; left: 1.5px; top: 1.5px; bottom: 1.5px; width: 12px; border-radius: 1px; background: currentColor; }
+  .hero-nav { height: 34px; display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+  .glass-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .72); background: rgba(255, 255, 255, .34); display: grid; place-items: center; color: inherit; }
+  .glass-btn svg { width: 16px; height: 16px; }
+  .hero-main { display: flex; align-items: center; gap: 11px; margin-top: 5px; }
+  .avatar-ring { width: 66px; height: 66px; border-radius: 50%; padding: 3px; background: conic-gradient(from 210deg, #86B39A, #D8ECDF, #86B39A, #C6E2D2, #86B39A); flex: none; }
+  .avatar-ring .avatar { width: 100%; height: 100%; border-radius: 50%; background: #F2F8F3; border: 2px solid rgba(255, 255, 255, .86); display: grid; place-items: center; font-size: 31px; }
+  .hero-info { flex: 1; min-width: 0; }
+  .hero-name { font-size: 19px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; color: #173528; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-meta { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: 10.5px; color: #3E5D4E; white-space: nowrap; }
+  .fans { height: 20px; padding: 0 8px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .4); display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; color: #1D3A2D; }
+  .hero-sign { margin-top: 6px; font-size: 11px; line-height: 1.45; color: #3E5D4E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-actions { width: 62px; flex: none; display: flex; flex-direction: column; gap: 7px; }
+  .hero-actions button { width: 100%; height: 34px; border-radius: 17px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .msg-btn { border: 1px solid rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .38); color: #1D3A2D; }
+  .follow-btn { border: 0; background: #FB7299; color: #fff !important; }
+  .screen.dark .hero { background: linear-gradient(135deg, #132019 0%, #172A21 55%, #1B3127 100%); color: #EEF5F1; }
+  .screen.dark .hero::after { background: rgba(0, 0, 0, .16); }
+  .screen.dark .hero-name { color: #F4F8F5; }
+  .screen.dark .hero-meta, .screen.dark .hero-sign { color: rgba(238, 245, 241, .78); }
+  .screen.dark .fans { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .18); color: #F1F6F3; }
+  .screen.dark .glass-btn, .screen.dark .msg-btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .2); color: #F1F6F3; }
+  .screen.dark .avatar-ring { background: conic-gradient(from 210deg, #6F9E86, #2A4538, #86B39A, #3C6050, #6F9E86); }
+  .screen.dark .avatar-ring .avatar { background: #162A21; border-color: rgba(255, 255, 255, .55); }
+
+  /* ---------- list ---------- */
+  .main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  .content-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 16px 7px; }
+  .ch-title { font-size: 15px; font-weight: 700; letter-spacing: -.005em; }
+  .ch-sub { font-size: 10.5px; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px calc(var(--peek-h) + 28px); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .list-scroll::-webkit-scrollbar { display: none; }
+
+  .video-row { display: flex; align-items: stretch; gap: 12px; padding: 12px 0 13px; border-bottom: 1px solid var(--ln); }
+  .video-row:last-child { border-bottom: 0; }
+  .vthumb { width: 136px; height: 84px; border-radius: 10px; flex: none; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 36px; line-height: 1; }
+  .vthumb::before { content: ""; position: absolute; width: 82px; height: 82px; border-radius: 50%; right: -26px; bottom: -32px; background: rgba(255, 255, 255, .32); }
+  .vthumb .k { position: absolute; left: 7px; top: 7px; height: 19px; padding: 0 6px; border-radius: 6px; background: rgba(15, 22, 32, .58); color: #fff; font-size: 9px; font-weight: 600; display: inline-flex; align-items: center; letter-spacing: .02em; z-index: 1; }
+  .vthumb .emoji { position: relative; z-index: 1; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .14)); }
+  .vthumb .dur { position: absolute; right: 6px; bottom: 6px; height: 18px; padding: 0 5px; border-radius: 5px; background: rgba(8, 12, 18, .66); color: #fff; font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; z-index: 1; }
+  .vinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0; }
+  .vtitle { margin: 0; font-size: 14px; line-height: 1.55; font-weight: 600; letter-spacing: .005em; color: var(--tx); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .vmeta { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 11px; color: var(--tx3); font-variant-numeric: tabular-nums; }
+  .vmeta .dot { opacity: .6; }
+
+  /* ---------- original-style dynamic feed ---------- */
+  .dyn { padding: 15px 0 12px; border-bottom: 1px solid var(--ln); }
+  .dyn:last-child { border-bottom: 0; }
+  .dyn-head { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+  .dyn-avatar { width: 40px; height: 40px; border-radius: 50%; background: #E2EEFF; display: grid; place-items: center; font-size: 19px; flex: none; border: 1px solid var(--ln); }
+  .screen.dark .dyn-avatar { background: #1A2638; border-color: #263248; }
+  .dyn-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .dyn-name { font-size: 13.5px; font-weight: 700; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pin { height: 19px; padding: 0 6px; border-radius: 6px; background: var(--softPink); color: var(--accent); font-size: 9.5px; font-weight: 700; display: inline-flex; align-items: center; flex: none; }
+  .dyn-time { font-size: 10.5px; color: var(--tx3); flex: none; }
+  .dyn-more { width: 26px; height: 26px; border: 0; background: transparent; color: var(--tx3); display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; margin-right: -4px; }
+  .dyn-more svg { width: 16px; height: 16px; }
+  .dyn-text { margin: 9px 0 0; font-size: 14px; line-height: 23px; color: var(--tx); letter-spacing: .01em; overflow-wrap: anywhere; }
+  .dyn-text .at { color: #3D7BD9; }
+  .screen.dark .dyn-text .at { color: #7FB0FF; }
+  .dyn-imgs { display: grid; gap: 6px; margin-top: 10px; }
+  .dyn-imgs.n4 { grid-template-columns: repeat(2, 1fr); }
+  .dyn-imgs.n3 { grid-template-columns: repeat(3, 1fr); }
+  .dyn-img { position: relative; border: 0; padding: 0; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 34px; cursor: pointer; aspect-ratio: 16 / 10; }
+  .dyn-imgs.n3 .dyn-img { aspect-ratio: 1 / 1; font-size: 28px; }
+  .dyn-img::before { content: ""; position: absolute; width: 76px; height: 76px; border-radius: 50%; right: -28px; bottom: -30px; background: rgba(255, 255, 255, .3); }
+  .dyn-img span { position: absolute; left: 7px; bottom: 6px; height: 18px; padding: 0 5px; border-radius: 5px; background: rgba(10, 16, 24, .5); color: #fff; font-size: 9px; font-weight: 600; display: inline-flex; align-items: center; z-index: 1; }
+  .dyn-img .big { position: relative; z-index: 1; line-height: 1; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .14)); }
+  .dyn-video { display: block; width: 100%; margin-top: 10px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+  .dv-cover { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 46px; }
+  .dv-cover::before { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; right: -42px; top: -52px; background: rgba(255, 255, 255, .3); }
+  .dv-cover .dv-emoji { position: relative; z-index: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .14)); }
+  .dv-play { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px; border-radius: 50%; background: rgba(12, 16, 24, .5); color: #fff; display: grid; place-items: center; z-index: 1; border: 1px solid rgba(255, 255, 255, .55); }
+  .dv-play svg { width: 17px; height: 17px; margin-left: 2px; }
+  .dv-dur { position: absolute; right: 8px; bottom: 8px; height: 20px; padding: 0 6px; border-radius: 6px; background: rgba(8, 12, 18, .66); color: #fff; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; z-index: 1; }
+  .dv-title { margin: 8px 0 0; font-size: 14px; line-height: 1.55; font-weight: 600; color: var(--tx); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dv-meta { margin-top: 4px; font-size: 10.5px; color: var(--tx3); }
+  .dyn-article { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 8px; border: 1px solid var(--ln); border-radius: 13px; background: var(--media); text-align: left; cursor: pointer; }
+  .da-cover { width: 86px; height: 60px; border-radius: 9px; flex: none; display: grid; place-items: center; font-size: 27px; background: #E7E0FF; }
+  .da-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .da-tag { font-size: 10px; font-weight: 700; color: #3D7BD9; }
+  .screen.dark .da-tag { color: #7FB0FF; }
+  .da-title { font-size: 13px; line-height: 1.45; font-weight: 600; color: var(--tx); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .da-meta { font-size: 10px; color: var(--tx3); }
+  .dyn-forward { margin-top: 10px; padding: 11px 12px 10px; border-radius: 13px; background: var(--media); border: 1px solid var(--ln); cursor: pointer; }
+  .df-name { font-size: 12px; font-weight: 700; color: var(--tx); }
+  .df-text { margin: 5px 0 0; font-size: 12.5px; line-height: 20px; color: var(--tx2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .df-mini { margin-top: 8px; display: flex; gap: 6px; }
+  .df-mini span { width: 46px; height: 46px; border-radius: 8px; display: grid; place-items: center; font-size: 21px; }
+  .dyn-foot { display: flex; align-items: center; justify-content: flex-end; gap: 24px; margin-top: 11px; color: var(--tx3); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .dyn-stat { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 3px 0; background: transparent; color: inherit; cursor: pointer; }
+  .dyn-stat svg { width: 15px; height: 15px; }
+  .dyn-stat.liked { color: var(--accent); }
+
+  /* ---------- bottom drawer: shared 72% / 92% heights from ChatDrawerOverlay ---------- */
+  [hidden] { display: none !important; }
+  .scrim { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, .44); opacity: 0; pointer-events: none; transition: opacity .26s ease; }
+  .screen.drawer-open .scrim { opacity: 1; pointer-events: auto; }
+  /* Same height as the home AI drawer: 72% for new-chat / history, 92% while chatting. */
+  .drawer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; height: 72%; display: flex; flex-direction: column; border-radius: 28px 28px 0 0; border-top: 1px solid var(--ln); background: var(--sheet); transform: translateY(calc(100% - var(--peek-h))); transition: transform .38s cubic-bezier(.22, .8, .26, 1), height .32s cubic-bezier(.22, .8, .26, 1); will-change: transform; }
+  .drawer.chatting { height: 92%; }
+  .drawer.open { transform: translateY(0); }
+  .drawer.dragging { transition: none; }
+
+  /* folded: the same four-item quick bar language as the home peek */
+  .peek-functions { flex: none; height: var(--peek-h); padding: 8px 10px 10px; display: flex; flex-direction: column; touch-action: none; user-select: none; }
+  .drawer.open .peek-functions { display: none; }
+  .pf-grip-row { flex: none; height: 20px; display: flex; align-items: center; justify-content: center; }
+  .peek-grip { width: 36px; height: 4px; border-radius: 2px; background: var(--grip); }
+  .quick-row { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; align-items: stretch; }
+  .qitem { position: relative; min-width: 0; border: 0; border-radius: 14px; background: transparent; color: var(--tx2); font-size: 11px; font-weight: 500; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 5px 2px 7px; white-space: nowrap; }
+  .qitem svg { width: 21px; height: 21px; flex: none; }
+  .qitem.active { background: var(--softPink); color: var(--accent); font-weight: 700; }
+  .qitem.active svg { color: var(--pink); }
+  .qitem.sort.active { background: transparent; color: var(--accent); font-weight: 700; }
+  .qitem.sort.active svg { color: var(--pink); }
+  .qitem.sort.active::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 14px; height: 2px; margin-left: -7px; border-radius: 1px; background: var(--pink); }
+  .qitem:disabled { opacity: .3; cursor: default; }
+  .qitem:not(:disabled):active { background: var(--softPinkPressed); }
+  .qitem.sort.active:active { background: transparent; }
+
+  /* expanded: AI assistant sheet, same modes as the home drawer */
+  .peek-ai { display: none; flex: none; padding: 9px 18px 6px; touch-action: none; user-select: none; cursor: grab; }
+  .drawer.open .peek-ai { display: block; }
+  .peek-ai .pf-grip-row { margin-bottom: 5px; }
+  .ai-head { display: flex; align-items: center; justify-content: space-between; height: 38px; }
+  .ai-head-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 14px; font-weight: 700; letter-spacing: -.005em; color: var(--tx); white-space: nowrap; }
+  .ai-spark { width: 24px; height: 24px; border-radius: 8px; background: var(--softPink); color: var(--pink); display: grid; place-items: center; flex: none; }
+  .ai-spark svg { width: 14px; height: 14px; }
+  .ai-target { height: 26px; padding: 0 9px 0 5px; border-radius: 13px; background: var(--softPink); color: var(--accent); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .ai-target .mini-av { width: 18px; height: 18px; border-radius: 50%; background: #E2F0E7; display: grid; place-items: center; font-size: 10px; }
+  .screen.dark .ai-target .mini-av { background: #1E3329; }
+  .ai-close { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid var(--ln); background: transparent; color: var(--tx2); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .ai-close svg { width: 15px; height: 15px; }
+  .ai-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 0 12px; }
+  .ai-tabs { position: relative; flex: none; display: flex; height: 42px; margin: 2px 18px 0; padding: 3px; border-radius: 13px; background: var(--chip); }
+  .ai-tab-pill { position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc(33.333% - 2px); border-radius: 10px; background: var(--bg); border: 1px solid var(--ln); transition: transform .26s cubic-bezier(.22, .8, .26, 1); }
+  .ai-tabs[data-tab="history"] .ai-tab-pill { transform: translateX(100%); }
+  .ai-tabs[data-tab="analysis"] .ai-tab-pill { transform: translateX(200%); }
+  .ai-tab { position: relative; z-index: 1; flex: 1; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--tx2); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .ai-tab.active { color: var(--accent); font-weight: 700; }
+  .ai-panels { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 18px 4px; scrollbar-width: none; }
+  .ai-panels::-webkit-scrollbar { display: none; }
+  .ai-suggest { display: flex; flex-direction: column; }
+  .ai-sug { width: 100%; min-height: 50px; padding: 10px 2px; border: 0; border-bottom: 1px solid var(--ln); background: transparent; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer; color: var(--tx); }
+  .ai-sug:last-child { border-bottom: 0; }
+  .ai-sug .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--pink); flex: none; }
+  .ai-sug span { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.45; font-weight: 500; }
+  .ai-sug svg { width: 14px; height: 14px; color: var(--tx3); flex: none; }
+  .ai-chat { display: flex; flex-direction: column; }
+  .ai-back { align-self: flex-start; height: 28px; padding: 0 9px; border: 0; border-radius: 9px; background: var(--chip); color: var(--tx2); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; margin-bottom: 2px; }
+  .ai-back svg { width: 12px; height: 12px; }
+  .ai-msg { display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; }
+  .ai-msg.user { justify-content: flex-end; }
+  .ai-bubble { max-width: 85%; padding: 9px 12px; border-radius: 14px; font-size: 13px; line-height: 1.65; color: var(--tx); background: var(--chip); white-space: pre-wrap; word-break: break-word; }
+  .ai-msg.user .ai-bubble { background: var(--softPink); border-bottom-right-radius: 5px; }
+  .ai-msg.ai .ai-bubble { background: var(--bg); border: 1px solid var(--ln); border-top-left-radius: 5px; }
+  .ai-mini { width: 24px; height: 24px; border-radius: 50%; background: var(--softPink); color: var(--pink); display: grid; place-items: center; flex: none; font-size: 11px; margin-top: 1px; }
+  .ai-composer { flex: none; display: flex; align-items: center; gap: 8px; min-height: 50px; margin: 8px 18px 0; padding: 6px 6px 6px 15px; border-radius: 16px; border: 1px solid var(--ln); background: var(--bg); }
+  .ai-composer input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: transparent; color: var(--tx); font-family: inherit; font-size: 13.5px; }
+  .ai-composer input::placeholder { color: var(--tx3); }
+  .ai-send { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--pink); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+  .ai-send svg { width: 18px; height: 18px; }
+  .ai-list { display: flex; flex-direction: column; }
+  .ai-list-item { display: flex; align-items: flex-start; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--ln); }
+  .ai-list-item:last-child { border-bottom: 0; }
+  .ai-list-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; flex: none; }
+  .ai-list-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ai-list-text b { font-size: 13px; font-weight: 600; color: var(--tx); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ai-list-text span { font-size: 11px; color: var(--tx3); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .ai-list-time { font-size: 10.5px; color: var(--tx3); flex: none; margin-top: 1px; }
+  .ai-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+  .ai-tags i { font-style: normal; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--softPink); color: var(--accent); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; }
+
+  /* ---------- lightbox ---------- */
+  .lightbox { position: absolute; inset: 0; z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 34px; background: rgba(5, 7, 10, .9); color: #fff; text-align: center; cursor: zoom-out; }
+  .lightbox.show { display: flex; }
+  .lb-art { width: 210px; height: 210px; border-radius: 24px; display: grid; place-items: center; font-size: 96px; }
+  .lb-cap { font-size: 12.5px; color: rgba(255, 255, 255, .8); }
+  .lb-hint { position: absolute; bottom: 34px; font-size: 11px; color: rgba(255, 255, 255, .5); }
+
+  /* ---------- right notes ---------- */
+  .notes { display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 20px 19px; transition: background .22s ease, border-color .22s ease; }
+  .card-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: .12em; color: var(--pink); margin-bottom: 8px; }
+  .card h2 { margin: 0 0 12px; font-size: 17px; line-height: 1.45; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 13px; line-height: 1.72; color: var(--tx2); }
+  .change { display: flex; gap: 11px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .change:first-of-type { border-top: 0; padding-top: 2px; }
+  .change .num { flex: none; width: 22px; height: 22px; border-radius: 7px; background: #FFECF1; color: #D6336C; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .change b { display: block; font-size: 13.5px; line-height: 1.5; font-weight: 600; margin-bottom: 3px; }
+  .change p { font-size: 12.5px; line-height: 1.65; }
+  .flow { display: grid; gap: 7px; }
+  .flow-step { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 10px; background: #F7F7F8; font-size: 12px; color: var(--tx2); }
+  .flow-step b { color: var(--tx); font-weight: 600; }
+  .flow-dot { width: 20px; height: 20px; border-radius: 50%; background: #FFECF1; color: #D6336C; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .flow-arrow { text-align: center; color: var(--tx3); font-size: 11px; line-height: 1; margin: -2px 0; }
+  .impl { display: grid; gap: 9px; padding: 0; margin: 0; }
+  .impl li { list-style: none; display: block; position: relative; padding-left: 13px; font-size: 12.5px; line-height: 1.65; color: var(--tx2); }
+  .impl li::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--pink); }
+  code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: #F3F4F6; color: #2B2D33; }
+  body.dark-page { --page: #0C0C0E; --panel: #141416; --tx: #F4F5F7; --tx2: #B4B7BF; --tx3: #777B84; --line: #24252A; }
+  body.dark-page .ctrl.on { background: #2B1A21; color: #FF8FB0; }
+  body.dark-page .change .num, body.dark-page .flow-dot { background: #2B1A21; color: #FF8FB0; }
+  body.dark-page .flow-step { background: #1A1B1F; }
+  body.dark-page code { background: #1A1B1F; color: #E6E7EA; }
+
+  @media (max-width: 800px) {
+    .page { padding: 24px 16px 40px; }
+    .top { flex-direction: column; gap: 14px; }
+    .controls { padding-top: 0; }
+    h1 { font-size: 25px; }
+    .layout { grid-template-columns: 1fr; gap: 24px; }
+    .phone-wrap { position: static; margin: 0 auto; }
+  }
+  @media (max-width: 410px) {
+    .phone-wrap { width: 100%; }
+    .phone { padding: 8px; border-radius: 42px; }
+    .screen { height: 780px; border-radius: 34px; }
+  }
+
+  /* ---------- bare prototype stage: no explanatory copy ---------- */
+  .stage { min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 22px 16px 36px; }
+  .stage-bar { width: 390px; max-width: 100%; display: flex; justify-content: flex-end; gap: 8px; }
+  .stage .phone-wrap { position: static; width: 390px; margin: 0 auto; }
+  @media (max-width: 410px) {
+    .stage { padding: 16px 12px 28px; }
+    .stage-bar { width: 100%; }
+    .stage .phone-wrap { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="stage-bar">
+    <button class="ctrl" id="themeBtn" type="button"></button>
+    <button class="ctrl" id="drawerBtn" type="button"></button>
+  </div>
+    <section class="phone-wrap" aria-label="UP 主主页交互原型">
+      <div class="phone">
+        <div class="screen" id="screen">
+          <div class="sheet">
+            <section class="hero">
+              <div class="statusbar"><span>21:34</span><span class="sys"><span class="sig">▂▄▆█</span> 5G <span class="batt"><i></i></span></span></div>
+              <div class="hero-nav">
+                <span class="glass-btn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg></span>
+                <span class="glass-btn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></span>
+              </div>
+              <div class="hero-main">
+                <div class="avatar-ring"><div class="avatar">🐟</div></div>
+                <div class="hero-info">
+                  <div class="hero-name">张墨林</div>
+                  <div class="hero-meta"><span>UID 293026389</span><span class="fans">4954 粉丝</span></div>
+                  <div class="hero-sign">桌面大肥鱼作者 · 偶尔写点教程和日常</div>
+                </div>
+                <div class="hero-actions">
+                  <button class="msg-btn" type="button">私信</button>
+                  <button class="follow-btn" type="button">关注</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="main">
+              <div class="content-head">
+                <div class="ch-title" id="chTitle">新发布</div>
+                <div class="ch-sub" id="chSub">128 个投稿 · 最新在前</div>
+              </div>
+              <div class="list-scroll" id="listScroll"></div>
+            </section>
+          </div>
+
+          <div class="scrim" id="scrim"></div>
+
+          <aside class="drawer" id="drawer" aria-label="AI 助理">
+            <div class="peek-functions" id="peekFunc">
+              <div class="pf-grip-row"><div class="peek-grip"></div></div>
+              <div class="quick-row" role="group" aria-label="内容与排序">
+                <button class="qitem active" type="button" data-qmode="video" aria-label="视频"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10 9.2l4.3 2.8-4.3 2.8z"/></svg>视频</button>
+                <button class="qitem" type="button" data-qmode="dynamic" aria-label="动态"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 3.3v-3.3H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="M7.5 9.5h9M7.5 13h5.5"/></svg>动态</button>
+                <button class="qitem sort active" type="button" data-sort="pubdate" aria-label="新发布"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v4.8l3 1.8"/></svg>新发布</button>
+                <button class="qitem sort" type="button" data-sort="click" aria-label="播放量"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5.5 18.5V11M12 18.5V5.5M18.5 18.5v-7"/></svg>播放量</button>
+              </div>
+            </div>
+
+            <div class="peek-ai" id="peekAi">
+              <div class="pf-grip-row"><div class="peek-grip"></div></div>
+              <div class="ai-head">
+                <div class="ai-head-title"><span class="ai-spark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/></svg></span>AI 助理 <span class="ai-target"><span class="mini-av">🐟</span>张墨林</span></div>
+                <button class="ai-close" id="aiClose" type="button" aria-label="收起"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+              </div>
+            </div>
+
+            <div class="ai-body" id="aiBody">
+              <div class="ai-tabs" id="aiTabs" data-tab="ask" role="tablist" aria-label="AI 功能">
+                <span class="ai-tab-pill"></span>
+                <button class="ai-tab active" type="button" data-ai-tab="ask" role="tab">问 TA</button>
+                <button class="ai-tab" type="button" data-ai-tab="history" role="tab">对话历史</button>
+                <button class="ai-tab" type="button" data-ai-tab="analysis" role="tab">视频分析</button>
+              </div>
+
+              <div class="ai-panels" id="aiPanels">
+                <div class="ai-panel" id="panelAsk">
+                  <div id="askHome">
+                    <div class="ai-suggest">
+                      <button class="ai-sug" type="button" data-q="总结一下张墨林最近在做什么"><span class="dot"></span><span>总结一下张墨林最近在做什么</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+                      <button class="ai-sug" type="button" data-q="按主题给 TA 的投稿分个类"><span class="dot"></span><span>按主题给 TA 的投稿分个类</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+                      <button class="ai-sug" type="button" data-q="结合最近动态，推荐 3 个值得看的视频"><span class="dot"></span><span>结合最近动态，推荐 3 个值得看的视频</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+                      <button class="ai-sug" type="button" data-q="帮我给 TA 写一条礼貌的合作私信"><span class="dot"></span><span>帮我给 TA 写一条礼貌的合作私信</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="ai-chat" id="chatArea" hidden>
+                    <button class="ai-back" id="aiBack" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg>返回建议</button>
+                    <div id="aiMsgs"></div>
+                  </div>
+                </div>
+
+                <div class="ai-panel" id="panelHistory" hidden>
+                  <div class="ai-list">
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#FFECF1">💬</div><div class="ai-list-text"><b>张墨林最近在做什么？</b><span>AI · 最近在做 5.0 发布、维护 4.5 助手和更新开发日志…</span></div><span class="ai-list-time">刚刚</span></div>
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#CFE3FF">🐟</div><div class="ai-list-text"><b>大肥鱼 5.0 发布视频讲了什么</b><span>AI · 双版本差异、自制 mod 和扩展安装都在这期里…</span></div><span class="ai-list-time">昨天</span></div>
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#E9E0FF">✨</div><div class="ai-list-text"><b>根据我的口味推荐几支视频</b><span>AI · 挑了 3 支偏 AI 工程和 Agent 方向的视频…</span></div><span class="ai-list-time">昨天</span></div>
+                  </div>
+                </div>
+
+                <div class="ai-panel" id="panelAnalysis" hidden>
+                  <div class="ai-list">
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#CFE3FF">🐟</div><div class="ai-list-text"><b>桌面大肥鱼 5.0 双版本发布！自制 mod、扩展安装包一次讲清</b><span>张墨林 · 10:30 · 刚刚分析</span><div class="ai-tags"><i>速览</i><i>分析</i><i>时间轴</i></div></div></div>
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#D9F2E6">🛠️</div><div class="ai-list-text"><b>从零写一个桌面桌宠：窗口穿透、动画和性能优化</b><span>张墨林 · 16:18 · 2 天前</span><div class="ai-tags"><i>速览</i><i>分析</i><i>时间轴</i></div></div></div>
+                    <div class="ai-list-item"><div class="ai-list-ic" style="background:#FFE3D3">⚖️</div><div class="ai-list-text"><b>4.5 与 5.0 怎么选？一期讲清楚两个版本的区别</b><span>张墨林 · 07:26 · 1 周前</span><div class="ai-tags"><i>速览</i><i>分析</i><i>时间轴</i></div></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ai-composer" id="aiComposer">
+                <input id="aiInput" type="text" placeholder="问关于张墨林的问题…" autocomplete="off">
+                <button class="ai-send" id="aiSend" type="button" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="lightbox" id="lightbox"><div class="lb-art" id="lbArt"></div><div class="lb-cap" id="lbCap"></div><div class="lb-hint">点击任意位置关闭</div></div>
+        </div>
+      </div>
+    </section>
+</div>
+
+<script>
+  const icons = {
+    video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10 9.2l4.3 2.8-4.3 2.8z"/></svg>',
+    dynamic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 3.3v-3.3H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="M7.5 9.5h9M7.5 13h5.5"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v4.8l3 1.8"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+    forward: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h11.5a2.5 2.5 0 0 1 2.5 2.5V13"/><path d="M8.5 5L5 8l3.5 3"/><path d="M19 13l-3 3-3-3"/></svg>',
+    comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.3V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>',
+    like: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 7.4a3.9 3.9 0 0 1 7.5 2.2c0 5.4-7.5 9.9-7.5 9.9z"/></svg>',
+    likeFill: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 19.5S4.5 15 4.5 9.6A3.9 3.9 0 0 1 12 7.4a3.9 3.9 0 0 1 7.5 2.2c0 5.4-7.5 9.9-7.5 9.9z"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>',
+    chevUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>'
+  };
+
+  const videos = [
+    { order: 1, title: '桌面大肥鱼 5.0 双版本发布！自制 mod、扩展安装包一次讲清', play: 128000, playText: '12.8万', dur: '10:30', date: '2天前', emoji: '🐟', bg: '#CFE3FF', kicker: '5.0 发布' },
+    { order: 2, title: '我把桌宠的 11 种状态全拆开了：它到底在想什么？', play: 64000, playText: '6.4万', dur: '08:42', date: '4天前', emoji: '💭', bg: '#E9E0FF', kicker: '状态机' },
+    { order: 3, title: '从零写一个桌面桌宠：窗口穿透、动画和性能优化', play: 92000, playText: '9.2万', dur: '16:18', date: '1周前', emoji: '🛠️', bg: '#D9F2E6', kicker: '开发日志' },
+    { order: 4, title: '4.5 与 5.0 怎么选？一期讲清楚两个版本的区别', play: 156000, playText: '15.6万', dur: '07:26', date: '2周前', emoji: '⚖️', bg: '#FFE3D3', kicker: '选购指南' },
+    { order: 5, title: '周末桌面改造：让桌宠住进我的工作流', play: 38000, playText: '3.8万', dur: '05:54', date: '3周前', emoji: '🖥️', bg: '#FFF0C9', kicker: '桌面改造' },
+    { order: 6, title: '回答评论区：为什么坚持开源和本地模型', play: 9800, playText: '9800', dur: '12:05', date: '1个月前', emoji: '💬', bg: '#EFEFF3', kicker: 'Q & A' }
+  ];
+
+  const dynamics = [
+    {
+      pinned: true, date: '2小时前', likes: 1240, liked: false, comments: 86, forwards: 128,
+      text: '新版本的大肥鱼 5.0 已经上线啦！这次把“扩展安装”做成了可视化面板，大家可以自己拼桌宠的新玩法。装完记得回来交作业（不是）。',
+      images: [
+        { emoji: '🐟', label: '5.0 主界面', bg: '#CFE3FF' }, { emoji: '🧩', label: '扩展面板', bg: '#E9E0FF' },
+        { emoji: '🛠️', label: '自制 mod', bg: '#D9F2E6' }, { emoji: '🌊', label: '周末海边', bg: '#FFE3D3' }
+      ]
+    },
+    {
+      pinned: false, date: '昨天 18:42', likes: 642, liked: false, comments: 48, forwards: 37,
+      text: '录了一期碎碎念：一个桌宠视频从脚本到成片要经历什么，顺便聊聊我为什么还在用 4.5 写代码（逃）。',
+      video: { title: '从零做一个桌面桌宠：我的工作流和踩坑记录', duration: '18:26', play: '3.2万', date: '昨天', emoji: '🎬', bg: '#FFE3D3' }
+    },
+    {
+      pinned: false, date: '3天前', likes: 388, liked: false, comments: 21, forwards: 12,
+      text: '周末去海边拍了几张照片，素材留着下次做壁纸包。你们想看哪张做成动态壁纸？',
+      images: [
+        { emoji: '🌊', label: '海浪', bg: '#CFE8FF' }, { emoji: '🌅', label: '日落', bg: '#FFE0C7' }, { emoji: '🐚', label: '贝壳', bg: '#F5E6D3' }
+      ]
+    },
+    {
+      pinned: false, date: '5天前', likes: 921, liked: false, comments: 64, forwards: 210,
+      text: '转发一篇我很喜欢的文章，关于独立开发、节奏和长期主义。',
+      forward: {
+        name: '老猫不吃鱼', text: '做独立产品最怕的不是慢，而是每一步都在推翻上一步。先把一个小闭环跑通，再谈扩张。',
+        images: [{ emoji: '📝', bg: '#E9E0FF' }, { emoji: '☕', bg: '#FFF0C9' }]
+      }
+    },
+    {
+      pinned: false, date: '1周前', likes: 276, liked: false, comments: 18, forwards: 9,
+      text: '把最近踩过的坑整理成了专栏，给想做桌宠的朋友省点时间。',
+      article: { title: '桌宠状态机设计：11 种表情背后在想什么', meta: '专栏 · 1.8万阅读', emoji: '📚', bg: '#E7E0FF' }
+    }
+  ];
+
+  const state = { mode: 'video', sort: 'pubdate', drawerOpen: false, aiTab: 'ask' };
+  const screen = document.getElementById('screen');
+  const listScroll = document.getElementById('listScroll');
+  const chTitle = document.getElementById('chTitle');
+  const chSub = document.getElementById('chSub');
+  const drawer = document.getElementById('drawer');
+  const peekFunc = document.getElementById('peekFunc');
+  const peekAi = document.getElementById('peekAi');
+  const scrim = document.getElementById('scrim');
+  const qtabBtns = Array.from(document.querySelectorAll('[data-qmode]'));
+  const sortBtns = Array.from(document.querySelectorAll('[data-sort]'));
+  const lightbox = document.getElementById('lightbox');
+  const lbArt = document.getElementById('lbArt');
+  const lbCap = document.getElementById('lbCap');
+  const aiClose = document.getElementById('aiClose');
+  const aiTabs = document.getElementById('aiTabs');
+  const aiTabBtns = Array.from(document.querySelectorAll('[data-ai-tab]'));
+  const panelAsk = document.getElementById('panelAsk');
+  const panelHistory = document.getElementById('panelHistory');
+  const panelAnalysis = document.getElementById('panelAnalysis');
+  const aiPanels = document.getElementById('aiPanels');
+  const aiComposer = document.getElementById('aiComposer');
+  const aiInput = document.getElementById('aiInput');
+  const aiSend = document.getElementById('aiSend');
+  const askHome = document.getElementById('askHome');
+  const chatArea = document.getElementById('chatArea');
+  const aiMsgs = document.getElementById('aiMsgs');
+  const aiBack = document.getElementById('aiBack');
+  const aiSugBtns = Array.from(document.querySelectorAll('.ai-sug'));
+  const PEEK_H = parseFloat(getComputedStyle(screen).getPropertyValue('--peek-h')) || 104;
+
+  function videoHtml(v) {
+    return `<article class="video-row">
+      <div class="vthumb" style="background:${v.bg}"><span class="k">${v.kicker}</span><span class="emoji">${v.emoji}</span><span class="dur">${v.dur}</span></div>
+      <div class="vinfo"><h3 class="vtitle">${v.title}</h3><div class="vmeta"><span>${v.playText}播放</span><span class="dot">·</span><span>${v.date}</span></div></div>
+    </article>`;
+  }
+
+  function imageHtml(img) {
+    return `<button class="dyn-img" type="button" style="background:${img.bg}" data-emoji="${img.emoji}" data-label="${img.label}" data-bg="${img.bg}"><span class="big">${img.emoji}</span><span>${img.label}</span></button>`;
+  }
+
+  function dynHtml(d) {
+    const pin = d.pinned ? '<span class="pin">置顶</span>' : '';
+    const imgs = d.images ? `<div class="dyn-imgs n${d.images.length}">${d.images.map(imageHtml).join('')}</div>` : '';
+    const video = d.video ? `<button class="dyn-video" type="button"><div class="dv-cover" style="background:${d.video.bg}"><span class="dv-emoji">${d.video.emoji}</span><span class="dv-play">${icons.play}</span><span class="dv-dur">${d.video.duration}</span></div><div class="dv-title">${d.video.title}</div><div class="dv-meta">${d.video.play}播放 · ${d.video.date}</div></button>` : '';
+    const article = d.article ? `<button class="dyn-article" type="button"><div class="da-cover" style="background:${d.article.bg}">${d.article.emoji}</div><div class="da-text"><span class="da-tag">专栏</span><span class="da-title">${d.article.title}</span><span class="da-meta">${d.article.meta}</span></div></button>` : '';
+    const forward = d.forward ? `<div class="dyn-forward"><div class="df-name">@${d.forward.name}</div><p class="df-text">${d.forward.text}</p><div class="df-mini">${d.forward.images.map(i => `<span style="background:${i.bg}">${i.emoji}</span>`).join('')}</div></div>` : '';
+    return `<article class="dyn" data-like="${d.likes}">
+      <div class="dyn-head"><div class="dyn-avatar">🐟</div><div class="dyn-who"><span class="dyn-name">张墨林</span>${pin}</div><span class="dyn-time">${d.date}</span><button class="dyn-more" type="button" aria-label="更多">${icons.more}</button></div>
+      <p class="dyn-text">${d.text}</p>
+      ${imgs}${video}${article}${forward}
+      <div class="dyn-foot">
+        <button class="dyn-stat" type="button">${icons.forward}<span>${d.forwards}</span></button>
+        <button class="dyn-stat" type="button">${icons.comment}<span>${d.comments}</span></button>
+        <button class="dyn-stat like-stat ${d.liked ? 'liked' : ''}" type="button">${d.liked ? icons.likeFill : icons.like}<span>${d.likes}</span></button>
+      </div>
+    </article>`;
+  }
+
+  function sortedVideos() {
+    return videos.slice().sort((a, b) => state.sort === 'click' ? b.play - a.play : a.order - b.order);
+  }
+
+  function updateQuickUI() {
+    const dyn = state.mode === 'dynamic';
+    const clicked = state.sort === 'click';
+    qtabBtns.forEach(btn => {
+      const on = btn.dataset.qmode === state.mode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    sortBtns.forEach(btn => {
+      const on = !dyn && btn.dataset.sort === state.sort;
+      btn.classList.toggle('active', on);
+      btn.disabled = dyn;
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    if (dyn) {
+      chTitle.textContent = 'TA 的动态';
+      chSub.textContent = '36 条 · 置顶与最新动态';
+    } else {
+      chTitle.textContent = clicked ? '播放量' : '新发布';
+      chSub.textContent = clicked ? '128 个投稿 · 按播放量排序' : '128 个投稿 · 最新在前';
+    }
+  }
+
+  function renderList() {
+    if (state.mode === 'video') {
+      listScroll.innerHTML = sortedVideos().map(videoHtml).join('');
+    } else {
+      listScroll.innerHTML = dynamics.map(dynHtml).join('');
+    }
+    updateQuickUI();
+  }
+
+  function switchMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
+    renderList();
+    listScroll.scrollTop = 0;
+  }
+
+  function chooseSort(sort) {
+    if (state.mode !== 'video' || state.sort === sort) return;
+    state.sort = sort;
+    renderList();
+    listScroll.scrollTop = 0;
+  }
+
+  /* ---------- AI drawer ---------- */
+  function setAiTab(tab) {
+    state.aiTab = tab;
+    aiTabs.dataset.tab = tab;
+    aiTabBtns.forEach(btn => {
+      const on = btn.dataset.aiTab === tab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    panelAsk.hidden = tab !== 'ask';
+    panelHistory.hidden = tab !== 'history';
+    panelAnalysis.hidden = tab !== 'analysis';
+    aiComposer.hidden = tab !== 'ask';
+  }
+
+  function appendMsg(role, text) {
+    const row = document.createElement('div');
+    row.className = `ai-msg ${role}`;
+    if (role === 'ai') {
+      const mini = document.createElement('div');
+      mini.className = 'ai-mini';
+      mini.textContent = '✦';
+      row.appendChild(mini);
+    }
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble';
+    bubble.textContent = text;
+    row.appendChild(bubble);
+    aiMsgs.appendChild(row);
+    aiPanels.scrollTop = aiPanels.scrollHeight;
+    return bubble;
+  }
+
+  function answerFor(q) {
+    if (q.includes('总结')) {
+      return '张墨林最近主要在做三件事：① 发布大肥鱼 5.0，并开放自制 mod 和扩展安装；② 继续维护 4.5 的助手完整版；③ 更新桌宠状态机、开发日志这类教程内容。置顶的 5.0 发布动态和昨天那条工作流视频可以先看。';
+    }
+    if (q.includes('分类')) {
+      return '按主题可以分成四类：发布与版本（5.0 发布、4.5 / 5.0 怎么选）、开发日志（窗口穿透、动画与性能）、玩法展示（11 种状态、周末桌面改造）和问答（为什么坚持开源与本地模型）。';
+    }
+    if (q.includes('推荐')) {
+      return '结合 TA 最近的动态，先看这三条：① 桌面大肥鱼 5.0 双版本发布；② 4.5 与 5.0 怎么选；③ 从零写一个桌面桌宠。前两条对应置顶动态和最新动态里的讨论，第三条适合想看实现细节的时候。';
+    }
+    if (q.includes('私信')) {
+      return '可以这样写：\n“张老师你好，我一直在用大肥鱼 4.5，很喜欢 5.0 的扩展思路。最近在做一期桌宠工作流的内容，想请教几个关于 mod 和助手适配的问题，不知道你方不方便抽空聊几分钟？打扰了，谢谢！”';
+    }
+    return '收到。我会结合张墨林最近的 6 个投稿和 36 条动态来回答；你也可以点上面的建议问题试试（这是原型演示）。';
+  }
+
+  function sendAi(text) {
+    const q = (text || '').trim();
+    if (!q) return;
+    setAiTab('ask');
+    askHome.hidden = true;
+    chatArea.hidden = false;
+    drawer.classList.add('chatting');
+    appendMsg('user', q);
+    aiInput.value = '';
+    const bubble = appendMsg('ai', '正在结合张墨林的主页整理…');
+    window.setTimeout(() => {
+      bubble.textContent = answerFor(q);
+      aiPanels.scrollTop = aiPanels.scrollHeight;
+    }, 620);
+  }
+
+  function setDrawerOpen(open) {
+    state.drawerOpen = open;
+    drawer.classList.toggle('open', open);
+    drawer.classList.remove('dragging');
+    drawer.style.transform = '';
+    screen.classList.toggle('drawer-open', open);
+    if (drawerBtn) drawerBtn.innerHTML = `<span>${icons.chevUp}</span>${open ? '收起 AI 抽屉' : '展开 AI 抽屉'}`;
+    if (open) setAiTab(state.aiTab);
+  }
+
+  function closedOffset() {
+    return Math.max(0, drawer.offsetHeight - PEEK_H);
+  }
+
+  let drag = null;
+  function beginDrag(e) {
+    if (e.target.closest('button')) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    const closed = closedOffset();
+    drag = { startY: e.clientY, startT: state.drawerOpen ? 0 : closed, y: state.drawerOpen ? 0 : closed, lastY: e.clientY, lastT: performance.now(), velocity: 0, moved: false };
+  }
+  peekFunc.addEventListener('pointerdown', beginDrag);
+  peekAi.addEventListener('pointerdown', beginDrag);
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    drag.moved = true;
+    drawer.classList.add('dragging');
+    const closed = closedOffset();
+    let y = drag.startT + dy;
+    if (y < 0) y *= 0.22;
+    if (y > closed) y = closed + (y - closed) * 0.22;
+    drag.y = y;
+    drawer.style.transform = `translateY(${y}px)`;
+    const now = performance.now();
+    const dt = now - drag.lastT;
+    if (dt > 0) drag.velocity = (e.clientY - drag.lastY) / dt;
+    drag.lastY = e.clientY;
+    drag.lastT = now;
+  });
+  function endDrag() {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (!d.moved) return;
+    drawer.classList.remove('dragging');
+    drawer.style.transform = '';
+    const closed = closedOffset();
+    const shouldOpen = d.velocity < -0.45 ? true : (d.velocity > 0.45 ? false : d.y < closed * 0.52);
+    setDrawerOpen(shouldOpen);
+  }
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+
+  scrim.addEventListener('click', () => setDrawerOpen(false));
+  aiClose.addEventListener('click', () => setDrawerOpen(false));
+  qtabBtns.forEach(btn => btn.addEventListener('click', () => switchMode(btn.dataset.qmode)));
+  sortBtns.forEach(btn => btn.addEventListener('click', () => chooseSort(btn.dataset.sort)));
+  aiTabBtns.forEach(btn => btn.addEventListener('click', () => setAiTab(btn.dataset.aiTab)));
+  aiSugBtns.forEach(btn => btn.addEventListener('click', () => sendAi(btn.dataset.q)));
+  aiSend.addEventListener('click', () => sendAi(aiInput.value));
+  aiInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      sendAi(aiInput.value);
+    }
+  });
+  aiBack.addEventListener('click', () => {
+    chatArea.hidden = true;
+    askHome.hidden = false;
+    drawer.classList.remove('chatting');
+    aiMsgs.innerHTML = '';
+  });
+
+  listScroll.addEventListener('click', (e) => {
+    const img = e.target.closest('.dyn-img');
+    if (img) {
+      lbArt.textContent = img.dataset.emoji;
+      lbArt.style.background = img.dataset.bg;
+      lbCap.textContent = img.dataset.label + ' · 点击查看大图';
+      lightbox.classList.add('show');
+      return;
+    }
+    const like = e.target.closest('.like-stat');
+    if (like) {
+      const post = like.closest('.dyn');
+      const base = Number(post.dataset.like);
+      const isLiked = like.classList.toggle('liked');
+      like.innerHTML = `${isLiked ? icons.likeFill : icons.like}<span>${isLiked ? base + 1 : base}</span>`;
+    }
+  });
+  lightbox.addEventListener('click', () => lightbox.classList.remove('show'));
+
+  /* ---------- page controls ---------- */
+  const themeBtn = document.getElementById('themeBtn');
+  const drawerBtn = document.getElementById('drawerBtn');
+  const themeLabel = () => `<span>${screen.classList.contains('dark') ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7z"/></svg>'}</span>${screen.classList.contains('dark') ? '浅色预览' : '深色预览'}`;
+  themeBtn.innerHTML = themeLabel();
+  if (drawerBtn) drawerBtn.innerHTML = `<span>${icons.chevUp}</span>展开 AI 抽屉`;
+  themeBtn.addEventListener('click', () => {
+    const dark = screen.classList.toggle('dark');
+    document.body.classList.toggle('dark-page', dark);
+    themeBtn.classList.toggle('on', dark);
+    themeBtn.innerHTML = themeLabel();
+  });
+  if (drawerBtn) drawerBtn.addEventListener('click', () => setDrawerOpen(!state.drawerOpen));
+
+  window.addEventListener('resize', () => {
+    if (drag) return;
+    drawer.classList.remove('dragging');
+    drawer.style.transform = '';
+  });
+
+  renderList();
+  setAiTab('ask');
+
+  // Preview helpers: #ai / #dynamic / #click / #dynamic-ai open a specific state directly.
+  if (location.hash === '#ai') {
+    setDrawerOpen(true);
+  } else if (location.hash === '#chat') {
+    setDrawerOpen(true);
+    window.setTimeout(() => sendAi(aiSugBtns[0].dataset.q), 250);
+  } else if (location.hash === '#dynamic-ai') {
+    switchMode('dynamic');
+    setDrawerOpen(true);
+  } else if (location.hash === '#dynamic') {
+    switchMode('dynamic');
+  } else if (location.hash === '#click') {
+    chooseSort('click');
+  }
+</script>
+</body>
+</html>

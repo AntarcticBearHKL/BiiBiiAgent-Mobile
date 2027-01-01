@@ -106,17 +106,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         final LinearLayout row;
         final TextView hint;
         final TextView[] chars;
-        final ImageView icon;
         final boolean fullscreen;
         final PinkGradientDrawable gradient;
 
-        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, TextView[] chars, ImageView icon,
+        RotatePromptUi(LinearLayout box, LinearLayout row, TextView hint, TextView[] chars,
                        boolean fullscreen, PinkGradientDrawable gradient) {
             this.box = box;
             this.row = row;
             this.hint = hint;
             this.chars = chars;
-            this.icon = icon;
             this.fullscreen = fullscreen;
             this.gradient = gradient;
         }
@@ -136,6 +134,14 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private long contentSwipeStartAt;
     private float contentSwipeStartX;
     private float contentSwipeStartY;
+    private boolean tabDragActive;
+    private int tabDragTarget;
+    private int tabDragStep;
+    private float tabDragWidth;
+    private float tabDragDx;
+    private View tabDragIncoming;
+    private View tabDragOutgoing;
+    private TabSwipeListener tabSwipeListener;
     private boolean controlsVisible;
     private final LinearLayout quickBar;
     private final ImageButton quickOrientationButton;
@@ -336,6 +342,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private boolean rotatePromptVisible;
     private int rotatePromptRotation = 270;
     private boolean rotatePromptReversed;
+    private boolean rotatePromptSideLying;
     private static final long ROTATE_PROMPT_AUTO_HIDE_MS = 3000L;
     private static final String ROTATE_PROMPT_HINT = "左右滑动关闭";
     private ValueAnimator rotatePromptCountdown;
@@ -346,6 +353,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     private float touchStartX;
     private float touchStartY;
     private ChatDrawerOverlay chatDrawer;
+    private ChatDrawerOverlay.Host drawerHost;
     private boolean sharedDrawer;
     private ArCircleOverlayView arOverlay;
     private TextView arHint;
@@ -560,7 +568,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.sourceView = sourceView;
         this.onClose = onClose;
         this.onProfile = onProfile;
-        setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+        // With auto-play off, stay transparent until the preloaded cover paints so the
+        // previous page never flashes to black underneath the opening player.
+        setBackgroundColor(this.entryPaused ? 0 : ViewCompat.MEASURED_STATE_MASK);
         setClipChildren(true);
         FollowStore.init(context);
         WatchStore.init(context);
@@ -614,13 +624,18 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.handedOff && handoff.positionMs > 0) {
             this.initialStartMs = Math.max(this.initialStartMs, handoff.positionMs);
         }
+        Bitmap preloadedPoster = PosterPreloadCache.get(item.pic);
         this.coverBackdrop = new ImageView(context);
         this.coverBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        this.coverBackdrop.setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+        this.coverBackdrop.setBackgroundColor(this.entryPaused ? 0 : ViewCompat.MEASURED_STATE_MASK);
         if (Build.VERSION.SDK_INT >= 31) {
             this.coverBackdrop.setRenderEffect(RenderEffect.createBlurEffect(NativeTheme.dp(context, EDGE_LANE_DP), NativeTheme.dp(context, EDGE_LANE_DP), Shader.TileMode.CLAMP));
         }
-        Glide.with(this).load(item.pic).centerCrop().into(this.coverBackdrop);
+        if (preloadedPoster != null) {
+            this.coverBackdrop.setImageBitmap(preloadedPoster);
+        } else {
+            Glide.with(this).load(item.pic).centerCrop().into(this.coverBackdrop);
+        }
         addView(this.coverBackdrop, new FrameLayout.LayoutParams(-1, -1));
         this.videoBackdrop = new LiveVideoBackdropView(context);
         this.videoBackdrop.setOpaqueFallback(false);
@@ -633,12 +648,20 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.poster = new ImageView(context);
         this.poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
         this.poster.setBackgroundColor(0);
-        Glide.with(this).load(item.pic).fitCenter().into(this.poster);
+        if (preloadedPoster != null) {
+            this.poster.setImageBitmap(preloadedPoster);
+        } else {
+            Glide.with(this).load(item.pic).fitCenter().into(this.poster);
+        }
         this.engine.view().setClickable(false);
         this.engine.view().setFocusable(false);
         View engineView = this.engine.view();
         if (engineView.getParent() instanceof ViewGroup) {
             ((ViewGroup) engineView.getParent()).removeView(engineView);
+        }
+        if (this.entryPaused) {
+            // Keep the first frame fully hidden behind the cover until the user presses play.
+            engineView.setAlpha(0.0f);
         }
         this.videoStage.addView(engineView, new FrameLayout.LayoutParams(-1, -1));
         this.videoStage.addView(this.poster, new FrameLayout.LayoutParams(-1, -1));
@@ -650,10 +673,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 this.engine.play();
             }
             if (handoffReady) {
-                if (this.firstFrameRendered) {
+                if (this.firstFrameRendered && !this.entryPaused) {
                     this.poster.setVisibility(8);
                 }
-                this.engine.view().setAlpha(1.0f);
+                this.engine.view().setAlpha(this.entryPaused ? 0.0f : 1.0f);
                 this.engine.view().setVisibility(0);
             }
         }
@@ -1176,7 +1199,10 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             @Override // com.biibiagent.app.VideoEngine.Listener
             public void onReady() {
                 PlayerOverlay.this.connecting = false;
-                if (PlayerOverlay.this.firstFrameRendered) {
+                if (PlayerOverlay.this.entryPaused) {
+                    // Prepared for an instant start, but keep the cover up until the user presses play.
+                    PlayerOverlay.this.hideLoading();
+                } else if (PlayerOverlay.this.firstFrameRendered) {
                     PlayerOverlay.this.poster.setVisibility(8);
                     PlayerOverlay.this.hideLoading();
                 } else {
@@ -1190,7 +1216,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 PlayerOverlay.this.firstFrameRendered = true;
                 PlayerOverlay.this.started = true;
                 PlayerOverlay.this.connecting = false;
-                PlayerOverlay.this.poster.setVisibility(8);
+                if (!PlayerOverlay.this.entryPaused) {
+                    PlayerOverlay.this.poster.setVisibility(8);
+                }
                 PlayerOverlay.this.hideLoading();
                 PlayerOverlay.this.updatePlayState(PlayerOverlay.this.engine.isPlaying());
                 PlayerOverlay.this.requestDanmakuFrameRate();
@@ -1235,6 +1263,16 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 this.grid.setProgress(handoff.positionMs, handoff.durationMs);
             }
             updatePlayState(this.engine.isPlaying());
+        }
+        if (this.entryPaused) {
+            // Auto-play is off: just the cover and a usable play button. The loading pill is
+            // visible by default until showLoading/hideLoading runs, so clear it explicitly.
+            this.loadingVisible = false;
+            this.loadingPill.animate().cancel();
+            this.loadingPill.setAlpha(0.0f);
+            this.loadingPill.setVisibility(8);
+            this.videoBackdrop.setVisibility(8);
+            updatePlayState(false);
         }
         beginDanmakuLog();
         if (this.handedOff && item.cid > 0) {
@@ -1300,7 +1338,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private void ensureChatDrawer() {
         if (this.chatDrawer != null) return;
-        ChatDrawerOverlay.Host drawerHost = new ChatDrawerOverlay.Host() {
+        this.drawerHost = new ChatDrawerOverlay.Host() {
             @Override
             public void onDrawerModeChanged(int mode) {
                 if (PlayerOverlay.this.chatDrawer != null && PlayerOverlay.this.chatDrawer.isExpanded()) {
@@ -1396,7 +1434,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 this.chatDrawer = shared;
                 this.sharedDrawer = true;
                 shared.setEngine(this.agentEngine);
-                shared.setHost(drawerHost);
+                shared.setHost(this.drawerHost);
                 shared.attachPlayerPeek(this.tabDock);
                 updateDockBlurSource();
                 updateDrawerStage();
@@ -1407,6 +1445,24 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.chatDrawer.setPeekView(this.tabDock);
         addView(this.chatDrawer, new FrameLayout.LayoutParams(-1, -1));
         this.chatDrawer.bringToFront();
+        updateDrawerStage();
+    }
+
+    /**
+     * UP space page sits above the player and borrows the shared drawer so it opens
+     * in UP context (history/new chat) instead of this video's AI panel.
+     */
+    void yieldSharedDrawerToSpace() {
+        if (!this.sharedDrawer || this.chatDrawer == null) return;
+        releaseSharedDrawer(true);
+    }
+
+    /** Hand the shared drawer back to this player after the UP space page closes. */
+    void reclaimSharedDrawer() {
+        if (this.sharedDrawer && this.chatDrawer != null) return;
+        if (!(getContext() instanceof MainActivity)) return;
+        ensureChatDrawer();
+        updateDockBlurSource();
         updateDrawerStage();
     }
 
@@ -1830,7 +1886,11 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.grid.setProgress(target, this.durationMs);
         }
         if (!this.engine.isPlaying()) {
+            boolean wasEntryPaused = this.entryPaused;
             this.entryPaused = false;
+            if (wasEntryPaused) {
+                releaseEntryPoster();
+            }
             this.engine.play();
             updatePlayState(true);
         }
@@ -2289,7 +2349,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.coverBackdrop == null) {
             return;
         }
-        this.coverBackdrop.setVisibility(landscape ? 0 : 8);
+        boolean holdCover = this.entryPaused && !this.pipMode;
+        this.coverBackdrop.setVisibility((landscape || holdCover) ? 0 : 8);
+        if (this.videoBackdrop != null && !this.pipMode) {
+            // While the entry cover is held, do not sample the paused first frame into the ambient blur.
+            this.videoBackdrop.setVisibility(holdCover ? 8 : 0);
+            if (!holdCover) {
+                updateBackdropCapture();
+            }
+        }
     }
 
     private void layoutVideoBackdrop(boolean landscape) {
@@ -2710,7 +2778,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 this.openingAnimator = null;
             }
             this.openingTransition = false;
-            setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+            setBackgroundColor(this.entryPaused ? 0 : ViewCompat.MEASURED_STATE_MASK);
         }
         layoutStage();
         updateDrawerStage();
@@ -2791,7 +2859,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 }
                 PlayerOverlay.this.layoutStage();
                 PlayerOverlay.this.contentHost.setAlpha(1.0f);
-                PlayerOverlay.this.setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+                PlayerOverlay.this.setBackgroundColor(PlayerOverlay.this.entryPaused ? 0 : ViewCompat.MEASURED_STATE_MASK);
                 PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.contentHost);
                 PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.bottomPanel);
                 PlayerOverlay.this.bringChildToFront(PlayerOverlay.this.seekBubble);
@@ -2828,7 +2896,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.bottomPanel.setVisibility(this.controlsVisible ? 0 : 8);
         this.bottomPanel.setAlpha(this.controlsVisible ? 1.0f : 0.0f);
         this.panelBlur.setVisibility(8);
-        setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+        setBackgroundColor(this.entryPaused ? 0 : ViewCompat.MEASURED_STATE_MASK);
         if (!this.progressTicking) {
             this.progressTicking = true;
             this.lastRenderedProgress = -1L;
@@ -3843,11 +3911,25 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         return this.playbackSpeed == 1.0f ? "1.0x" : this.playbackSpeed + "x";
     }
 
+    private void releaseEntryPoster() {
+        if (this.poster != null) {
+            this.poster.setVisibility(8);
+        }
+        if (this.engine != null && this.engine.view() != null) {
+            this.engine.view().setAlpha(1.0f);
+        }
+        setBackgroundColor(ViewCompat.MEASURED_STATE_MASK);
+        updateCoverBackdrop(this.landscapeStage);
+    }
+
     private void togglePlay() {
         if (this.engine.isPlaying()) {
             this.engine.pause();
         } else {
-            this.entryPaused = false;
+            if (this.entryPaused) {
+                this.entryPaused = false;
+                releaseEntryPoster();
+            }
             this.engine.play();
         }
         updatePlayState(this.engine.isPlaying());
@@ -3871,6 +3953,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private boolean isPlaybackLoading() {
+        if (this.entryPaused) {
+            return false;
+        }
         return this.connecting || !this.firstFrameRendered || this.engine.player().getPlaybackState() == 2;
     }
 
@@ -3912,6 +3997,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
     }
 
     private int loadingStep(int state, MediaProxy.NetworkSnapshot snapshot) {
+        if (this.entryPaused) {
+            return 0;
+        }
         if (this.firstFrameRendered && state != 2 && !this.connecting) {
             return 0;
         }
@@ -3946,6 +4034,9 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     /* JADX INFO: Access modifiers changed from: private */
     public void showLoading(String text, String detail) {
+        if (this.entryPaused) {
+            return;
+        }
         this.errorMode = false;
         if (this.videoBackdrop != null) {
             this.videoBackdrop.setCaptureEnabled(true);
@@ -4687,15 +4778,17 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     private static int rotatePromptGlyphRotation(int orientationDegrees) {
         // Glyphs counter-rotate against the physical screen so they read upright
-        // when the phone is held sideways (or upside-down side-lying at 180).
-        if (orientationDegrees >= 160 && orientationDegrees <= 200) return 180;
+        // when the phone is held sideways. Side-lying (upside-down ~180) uses the
+        // same presentation as the normal landscape prompt instead of flipping 180°.
+        if (orientationDegrees >= 160 && orientationDegrees <= 200) return 270;
         if (orientationDegrees >= 225) return 90;
         if (orientationDegrees >= 45 && orientationDegrees < 135) return 270;
         return 0;
     }
 
-    private static String rotatePromptText(int normalizedRotation) {
-        return normalizedRotation == 180 ? "侧躺观看" : "横屏观看";
+    private static String rotatePromptText(int normalizedRotation, boolean sideLying) {
+        // Side-lying keeps its own wording but shares the landscape text direction.
+        return sideLying ? "侧躺观看" : "横屏观看";
     }
 
     private RotatePromptUi createRotatePrompt(final boolean fullscreen) {
@@ -4704,15 +4797,13 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         int surface = NativeTheme.surface(context);
         int ink = NativeTheme.foreground(context);
         int sub = NativeTheme.tertiary(context);
-        int pink = NativeTheme.TAB_PINK;
-        int pinkSoft = dark ? 0x33FB7299 : 0xFFFFECF1;
 
         LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setMinimumWidth(NativeTheme.dp(context, 202.0f));
-        box.setPadding(NativeTheme.dp(context, 9.0f), NativeTheme.dp(context, 9.0f),
-            NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 9.0f));
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setMinimumWidth(NativeTheme.dp(context, 132.0f));
+        box.setPadding(NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 10.0f),
+            NativeTheme.dp(context, 18.0f), NativeTheme.dp(context, 10.0f));
         box.setClickable(true);
         box.setFocusable(true);
         box.setContentDescription("横屏观看，左右滑动关闭");
@@ -4721,28 +4812,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         box.setBackground(bg);
         PinkGradientDrawable gradient = null;
 
-        FrameLayout iconWrap = new FrameLayout(context);
-        iconWrap.setBackground(NativeTheme.circle(pinkSoft));
-        ImageView icon = new ImageView(context);
-        icon.setImageResource(R.drawable.ic_orientation_popup);
-        icon.setColorFilter(pink);
-        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        iconWrap.addView(icon, new FrameLayout.LayoutParams(
-            NativeTheme.dp(context, 20.0f), NativeTheme.dp(context, 20.0f), Gravity.CENTER));
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-            NativeTheme.dp(context, 34.0f), NativeTheme.dp(context, 34.0f));
-        iconLp.rightMargin = NativeTheme.dp(context, 11.0f);
-        box.addView(iconWrap, iconLp);
-
         LinearLayout textCol = new LinearLayout(context);
         textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.setGravity(Gravity.CENTER_VERTICAL);
+        textCol.setGravity(Gravity.CENTER);
 
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER);
         row.setBackground(null);
-        String text = rotatePromptText(this.rotatePromptRotation);
+        String text = rotatePromptText(this.rotatePromptRotation, this.rotatePromptSideLying);
         TextView[] chars = new TextView[text.length()];
         for (int i = 0; i < chars.length; i += 1) {
             TextView ch = new TextView(context);
@@ -4755,7 +4833,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             ch.setGravity(Gravity.CENTER);
             ch.setRotation(this.rotatePromptRotation);
             row.addView(ch, new LinearLayout.LayoutParams(
-                NativeTheme.dp(context, 19.0f), NativeTheme.dp(context, 21.0f)));
+                NativeTheme.dp(context, 21.0f), NativeTheme.dp(context, 24.0f)));
             chars[i] = ch;
         }
         textCol.addView(row, new LinearLayout.LayoutParams(-2, -2));
@@ -4769,13 +4847,15 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         hint.setTextColor(sub);
         hint.setSingleLine(true);
         hint.setIncludeFontPadding(false);
-        hint.setGravity(Gravity.START);
+        hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-2, -2);
-        hintLp.topMargin = NativeTheme.dp(context, 2.0f);
+        hintLp.topMargin = NativeTheme.dp(context, 4.0f);
+        hintLp.gravity = Gravity.CENTER_HORIZONTAL;
         textCol.addView(hint, hintLp);
-        box.addView(textCol, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams textColLp = new LinearLayout.LayoutParams(-2, -2);
+        textColLp.gravity = Gravity.CENTER;
+        box.addView(textCol, textColLp);
 
-        icon.setRotation(this.rotatePromptRotation);
         box.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(View view) {
@@ -4783,20 +4863,20 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             }
         });
         setupRotatePromptSwipe(box);
-        RotatePromptUi ui = new RotatePromptUi(box, row, hint, chars, icon, fullscreen, gradient);
+        RotatePromptUi ui = new RotatePromptUi(box, row, hint, chars, fullscreen, gradient);
         this.rotatePrompts.add(ui);
         return ui;
     }
 
-    private void applyRotatePromptOrientation(int normalizedRotation, boolean reversed) {
+    private void applyRotatePromptOrientation(int normalizedRotation, boolean reversed, boolean sideLying) {
         this.rotatePromptRotation = normalizedRotation;
         this.rotatePromptReversed = reversed;
-        String text = rotatePromptText(normalizedRotation);
+        this.rotatePromptSideLying = sideLying;
+        String text = rotatePromptText(normalizedRotation, sideLying);
         int w = NativeTheme.dp(getContext(), 21.0f);
         int h = NativeTheme.dp(getContext(), 24.0f);
         for (RotatePromptUi prompt : this.rotatePrompts) {
             prompt.box.setContentDescription(text + "，左右滑动关闭");
-            if (prompt.icon != null) prompt.icon.setRotation(normalizedRotation);
             for (int i = 0; i < prompt.chars.length; i += 1) {
                 TextView ch = prompt.chars[i];
                 if (ch == null) continue;
@@ -5018,15 +5098,17 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing) return;
         int normalized = rotatePromptGlyphRotation(orientationDegrees);
         if (normalized == 0) return;
-        boolean reversed = orientationDegrees >= 225
-            || (orientationDegrees >= 160 && orientationDegrees <= 200);
-        if (normalized == this.rotatePromptRotation && reversed == this.rotatePromptReversed) {
+        boolean reversed = orientationDegrees >= 225;
+        boolean sideLying = orientationDegrees >= 160 && orientationDegrees <= 200;
+        if (normalized == this.rotatePromptRotation && reversed == this.rotatePromptReversed
+                && sideLying == this.rotatePromptSideLying) {
             return;
         }
         this.rotatePromptRotation = normalized;
         this.rotatePromptReversed = reversed;
+        this.rotatePromptSideLying = sideLying;
         if (!this.rotatePromptVisible || this.rotatePrompts.isEmpty()) {
-            applyRotatePromptOrientation(normalized, reversed);
+            applyRotatePromptOrientation(normalized, reversed, sideLying);
             for (RotatePromptUi prompt : this.rotatePrompts) {
                 prompt.row.animate().cancel();
                 prompt.row.setAlpha(1.0f);
@@ -5036,6 +5118,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         // In-place cross-fade when the phone switches to the opposite landscape side.
         final int nextRotation = normalized;
         final boolean nextReversed = reversed;
+        final boolean nextSideLying = sideLying;
         for (int i = 0; i < this.rotatePrompts.size(); i += 1) {
             final LinearLayout row = this.rotatePrompts.get(i).row;
             row.animate().cancel();
@@ -5045,7 +5128,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                     .withEndAction(new Runnable() {
                         @Override // java.lang.Runnable
                         public void run() {
-                            applyRotatePromptOrientation(nextRotation, nextReversed);
+                            applyRotatePromptOrientation(nextRotation, nextReversed, nextSideLying);
                             for (RotatePromptUi prompt : PlayerOverlay.this.rotatePrompts) {
                                 prompt.row.setAlpha(0.0f);
                                 prompt.row.animate().alpha(1.0f).setDuration(170L)
@@ -5064,15 +5147,14 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (this.destroyed || this.closing) return;
         boolean next = visible && PlaybackOrientation.mode(getContext()) == PlaybackOrientation.POPUP;
         boolean wasVisible = this.rotatePromptVisible;
-        int previousRotation = this.rotatePromptRotation;
+        boolean previousSideLying = this.rotatePromptSideLying;
         if (next) {
             updateRotatePromptRotation(orientationDegrees);
         }
         // 横屏观看 and 侧躺观看 are separate prompts: when the newly shown one
         // replaces the other while still visible, discard the old 3s timer and
         // restart the fade from the beginning instead of sharing its remainder.
-        boolean kindChanged = next && wasVisible
-            && (previousRotation == 180) != (this.rotatePromptRotation == 180);
+        boolean kindChanged = next && wasVisible && previousSideLying != this.rotatePromptSideLying;
         if (wasVisible == next) {
             if (kindChanged) scheduleRotatePromptAutoHide();
             return;
@@ -5881,16 +5963,67 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             this.tabSwitchAnimator = null;
             animator.cancel();
         }
+        this.tabDragActive = false;
+        this.tabDragTarget = -1;
+        this.tabDragStep = 0;
+        this.tabDragDx = 0.0f;
+        this.tabDragIncoming = null;
+        this.tabDragOutgoing = null;
         for (int i = 0; i < TAB_COUNT; i++) {
             View view = tabView(i);
             if (view != null) {
                 view.setTranslationX(0.0f);
+                view.setVisibility(i == this.selectedTab ? 0 : 8);
             }
         }
     }
 
     void openCommentsTab() {
         selectTab(TAB_COMMENTS);
+    }
+
+    private boolean prepareTab(int index) {
+        if (index == TAB_DETAIL) {
+            ensureDetail();
+        } else if (index == TAB_COMMENTS) {
+            ensureComments();
+        } else if (index == TAB_EPISODES) {
+            if (ensureEpisodes() == null) {
+                return false;
+            }
+            this.episodesView.refreshProgress();
+        } else {
+            ensureRelated();
+        }
+        return tabView(index) != null;
+    }
+
+    private int adjacentTabIndex(int from, int step) {
+        int next = from + step;
+        while (next >= 0 && next < TAB_COUNT) {
+            if (next != TAB_EPISODES || this.videoPages.size() > 1) {
+                return next;
+            }
+            next += step;
+        }
+        return -1;
+    }
+
+    private TabSwipeListener tabSwipeListener() {
+        if (this.tabSwipeListener == null) {
+            this.tabSwipeListener = new TabSwipeListener() {
+                @Override // com.biibiagent.app.TabSwipeListener
+                public void onTabSwipeDrag(float dx, float velocityX) {
+                    PlayerOverlay.this.onContentTabDrag(dx, velocityX);
+                }
+
+                @Override // com.biibiagent.app.TabSwipeListener
+                public void onTabSwipeEnd(float dx, float velocityX, boolean cancelled) {
+                    PlayerOverlay.this.onContentTabSwipeEnd(dx, velocityX, cancelled);
+                }
+            };
+        }
+        return this.tabSwipeListener;
     }
 
     private void selectTab(int index) {
@@ -5903,18 +6036,8 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         if (index != TAB_COMMENTS && System.currentTimeMillis() < this.tabLockUntil) {
             return;
         }
-        if (index == TAB_DETAIL) {
-            ensureDetail();
-        } else if (index == TAB_COMMENTS) {
-            ensureComments();
-        } else if (index == TAB_EPISODES) {
-            if (ensureEpisodes() == null) {
-                return;
-            } else {
-                this.episodesView.refreshProgress();
-            }
-        } else {
-            ensureRelated();
+        if (!prepareTab(index)) {
+            return;
         }
         int previous = this.selectedTab;
         final View incoming = tabView(index);
@@ -6009,18 +6132,255 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         out.setTranslationX((-dir) * travel * t);
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
-    /* JADX INFO: renamed from: selectAdjacentTab, reason: merged with bridge method [inline-methods] */
-    public void lambda$ensureComments$38(int step) {
-        if (!PlaybackSettings.bottomTabSwipe(getContext())) return;
-        int next = this.selectedTab + (step >= 0 ? 1 : -1);
-        while (next >= 0 && next < TAB_COUNT) {
-            if (next != TAB_EPISODES || this.videoPages.size() > 1) {
-                selectTab(next);
-                performHapticFeedback(4);
+    private boolean canDragContentTabs() {
+        if (this.closing || this.destroyed || this.pipMode) {
+            return false;
+        }
+        if (!PlaybackSettings.bottomTabSwipe(getContext())) {
+            return false;
+        }
+        if (this.selectedTab == TAB_COMMENTS && System.currentTimeMillis() < this.tabLockUntil) {
+            return false;
+        }
+        return this.contentHost != null && this.contentHost.getWidth() > 0;
+    }
+
+    private float tabPillXFor(int index) {
+        if (this.tabPill == null || this.tabDockRow == null || index < 0 || index >= TAB_COUNT) {
+            return Float.NaN;
+        }
+        View button = this.tabButtons[index];
+        if (button == null) {
+            return Float.NaN;
+        }
+        return this.tabDockRow.getLeft() + button.getLeft();
+    }
+
+    private void animateTabPillTo(int index, long duration) {
+        if (this.tabPill == null) {
+            return;
+        }
+        float targetX = tabPillXFor(index);
+        if (Float.isNaN(targetX)) {
+            return;
+        }
+        this.tabPill.animate().cancel();
+        this.tabPill.animate().translationX(targetX).setDuration(duration)
+                .setInterpolator(DrawerMotion.easeOut()).start();
+    }
+
+    private void moveTabPillForDrag(int target, float progress) {
+        if (this.tabPill == null) {
+            return;
+        }
+        float fromX = tabPillXFor(this.selectedTab);
+        float toX = tabPillXFor(target);
+        if (Float.isNaN(fromX) || Float.isNaN(toX)) {
+            return;
+        }
+        this.tabPill.animate().cancel();
+        this.tabPill.setTranslationX(fromX + ((toX - fromX) * progress));
+    }
+
+    private void startContentTabDrag(float dx) {
+        cancelTabSwitch();
+        this.tabDragActive = true;
+        this.tabDragWidth = Math.max(1.0f, this.contentHost.getWidth());
+        this.tabDragOutgoing = tabView(this.selectedTab);
+        this.tabDragIncoming = null;
+        this.tabDragTarget = -1;
+        this.tabDragStep = 0;
+        this.tabDragDx = 0.0f;
+        if (this.tabDragOutgoing == null) {
+            this.tabDragActive = false;
+            return;
+        }
+        if (this.tabPill != null) {
+            float pillX = tabPillXFor(this.selectedTab);
+            this.tabPill.animate().cancel();
+            if (!Float.isNaN(pillX)) {
+                this.tabPill.setTranslationX(pillX);
+            }
+        }
+        if (this.dockBlur != null) {
+            this.dockBlur.setCapturePaused(true);
+        }
+        updateContentTabDragTarget(dx);
+    }
+
+    private void updateContentTabDragTarget(float dx) {
+        int step = dx < 0.0f ? 1 : (dx > 0.0f ? -1 : 0);
+        if (step == 0) {
+            step = this.tabDragStep != 0 ? this.tabDragStep : 1;
+        }
+        if (step == this.tabDragStep) {
+            return;
+        }
+        if (this.tabDragIncoming != null) {
+            this.tabDragIncoming.setVisibility(8);
+            this.tabDragIncoming.setTranslationX(0.0f);
+        }
+        this.tabDragIncoming = null;
+        this.tabDragTarget = -1;
+        this.tabDragStep = step;
+        int target = adjacentTabIndex(this.selectedTab, step);
+        if (target < 0 || !prepareTab(target)) {
+            return;
+        }
+        View incoming = tabView(target);
+        if (incoming == null || incoming == this.tabDragOutgoing) {
+            return;
+        }
+        this.tabDragTarget = target;
+        this.tabDragIncoming = incoming;
+        incoming.setVisibility(0);
+        incoming.setTranslationX(0.0f);
+        this.contentHost.bringChildToFront(incoming);
+    }
+
+    private void onContentTabDrag(float dx, float velocityX) {
+        if (!this.tabDragActive) {
+            if (!canDragContentTabs()) {
                 return;
             }
-            next += step >= 0 ? 1 : -1;
+            startContentTabDrag(dx);
+            if (!this.tabDragActive) {
+                return;
+            }
+        }
+        float width = Math.max(1.0f, this.tabDragWidth);
+        float clamped = Math.max(-width, Math.min(width, dx));
+        updateContentTabDragTarget(clamped);
+        this.tabDragDx = clamped;
+        float progress = Math.min(1.0f, Math.abs(clamped) / width);
+        View outgoing = this.tabDragOutgoing;
+        View incoming = this.tabDragIncoming;
+        if (outgoing == null) {
+            return;
+        }
+        if (incoming != null && this.tabDragTarget >= 0) {
+            float sign = this.tabDragStep > 0 ? 1.0f : -1.0f;
+            outgoing.setTranslationX(clamped);
+            incoming.setTranslationX((sign * width) + clamped);
+            moveTabPillForDrag(this.tabDragTarget, progress);
+        } else {
+            // No adjacent tab in this direction: rubber-band the current page.
+            outgoing.setTranslationX(clamped * 0.22f);
+        }
+    }
+
+    private void onContentTabSwipeEnd(float dx, float velocityX, boolean cancelled) {
+        if (!this.tabDragActive) {
+            return;
+        }
+        float width = Math.max(1.0f, this.tabDragWidth);
+        float clamped = Math.max(-width, Math.min(width, dx));
+        updateContentTabDragTarget(clamped);
+        int target = this.tabDragTarget;
+        int step = this.tabDragStep;
+        View incoming = this.tabDragIncoming;
+        View outgoing = this.tabDragOutgoing;
+        float progress = Math.min(1.0f, Math.abs(clamped) / width);
+        boolean directionOk = target >= 0 && step != 0
+                && ((step > 0 && clamped <= 0.0f) || (step < 0 && clamped >= 0.0f));
+        boolean fling = directionOk && Math.abs(velocityX) > 650.0f
+                && ((velocityX < 0.0f) == (clamped < 0.0f));
+        boolean commit = !cancelled && directionOk && incoming != null && outgoing != null
+                && (progress > 0.32f || fling);
+        this.tabDragActive = false;
+        this.tabDragTarget = -1;
+        this.tabDragStep = 0;
+        this.tabDragDx = 0.0f;
+        this.tabDragIncoming = null;
+        this.tabDragOutgoing = null;
+        if (commit) {
+            float sign = step > 0 ? 1.0f : -1.0f;
+            float fromOut = outgoing.getTranslationX();
+            float fromIn = incoming.getTranslationX();
+            this.selectedTab = target;
+            this.contentScrollPosition = 0;
+            if (this.dockHidden) {
+                setDockHidden(false, false);
+            }
+            for (int i = 0; i < TAB_COUNT; i++) {
+                View view = tabView(i);
+                if (view != null && view != incoming && view != outgoing) {
+                    view.setVisibility(8);
+                    view.setTranslationX(0.0f);
+                }
+            }
+            incoming.setVisibility(0);
+            outgoing.setVisibility(0);
+            this.contentHost.bringChildToFront(incoming);
+            updateDockBlurSource();
+            updateTabStyles();
+            long duration = Math.max(170L, Math.round(160.0f + (170.0f * (1.0f - progress))));
+            animateTabSettle(incoming, outgoing, fromIn, 0.0f, fromOut, -sign * width, duration, true);
+            performHapticFeedback(4);
+            return;
+        }
+        if (incoming != null && outgoing != null) {
+            float sign = step > 0 ? 1.0f : -1.0f;
+            long duration = Math.max(150L, Math.round(140.0f + (130.0f * progress)));
+            animateTabSettle(incoming, outgoing, incoming.getTranslationX(), sign * width,
+                    outgoing.getTranslationX(), 0.0f, duration, false);
+            animateTabPillTo(this.selectedTab, duration);
+        } else if (outgoing != null) {
+            animateTabSettle(null, outgoing, 0.0f, 0.0f, outgoing.getTranslationX(), 0.0f, 160L, false);
+            animateTabPillTo(this.selectedTab, 160L);
+        } else {
+            resumeDockBlurAfterTabSwitch();
+        }
+    }
+
+    private void animateTabSettle(final View incoming, final View outgoing,
+                                  final float fromIn, final float toIn,
+                                  final float fromOut, final float toOut,
+                                  long duration, final boolean selectIncoming) {
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        animator.setDuration(duration);
+        animator.setInterpolator(new DecelerateInterpolator(1.6f));
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                float t = ((Float) valueAnimator.getAnimatedValue()).floatValue();
+                if (incoming != null) {
+                    incoming.setTranslationX(fromIn + ((toIn - fromIn) * t));
+                }
+                if (outgoing != null) {
+                    outgoing.setTranslationX(fromOut + ((toOut - fromOut) * t));
+                }
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animation) {
+                if (PlayerOverlay.this.tabSwitchAnimator != animation) {
+                    return;
+                }
+                PlayerOverlay.this.tabSwitchAnimator = null;
+                if (incoming != null) {
+                    incoming.setTranslationX(0.0f);
+                    incoming.setVisibility(selectIncoming ? 0 : 8);
+                }
+                if (outgoing != null) {
+                    outgoing.setTranslationX(0.0f);
+                    outgoing.setVisibility(selectIncoming ? 8 : 0);
+                }
+                PlayerOverlay.this.resumeDockBlurAfterTabSwitch();
+            }
+        });
+        this.tabSwitchAnimator = animator;
+        animator.start();
+    }
+
+    // Kept for the checked-in synthetic bridge used by other tab callers.
+    public void lambda$ensureComments$38(int step) {
+        if (!PlaybackSettings.bottomTabSwipe(getContext())) return;
+        int next = adjacentTabIndex(this.selectedTab, step >= 0 ? 1 : -1);
+        if (next >= 0) {
+            selectTab(next);
+            performHapticFeedback(4);
         }
     }
 
@@ -6224,7 +6584,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
             return null;
         }
         this.episodesView = new EpisodesView(getContext(), this.videoPages, this.currentPageCid);
-        this.episodesView.setOnSwipeListener(new PlayerOverlay$$ExternalSyntheticLambda8(this));
+        this.episodesView.setOnSwipeListener(tabSwipeListener());
         this.episodesView.setListener(new EpisodesView.Listener() {
         final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.biibiagent.app.PlayerOverlay$$ExternalSyntheticLambda23
             @Override // com.biibiagent.app.EpisodesView.Listener
@@ -6390,7 +6750,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 PlayerOverlay.this.engine.player().setRepeatMode(z ? 1 : 0);
             }
         });
-        this.detailView.setOnSwipeListener(new PlayerOverlay$$ExternalSyntheticLambda8(this));
+        this.detailView.setOnSwipeListener(tabSwipeListener());
         this.detailView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
         this.detailView.setPlaybackState(this.qualityQn, this.danmakuOn, this.loopOn);
         this.contentHost.addView(this.detailView, 0, new FrameLayout.LayoutParams(-1, -1));
@@ -6412,13 +6772,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         }
         this.commentsView = new CommentsPanelView(getContext(), this.api, this.extras, this.item.aid);
         syncCommentsBottomOverlay();
-        this.commentsView.setOnSwipeListener(new IntConsumer() {
-        final PlayerOverlay f$0 = PlayerOverlay.this; // from class: com.biibiagent.app.PlayerOverlay$$ExternalSyntheticLambda0
-            @Override // java.util.function.IntConsumer
-            public final void accept(int i) {
-                this.f$0.lambda$ensureComments$38(i);
-            }
-        });
+        this.commentsView.setOnSwipeListener(tabSwipeListener());
         this.commentsView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
         this.contentHost.addView(this.commentsView, 0, new FrameLayout.LayoutParams(-1, -1));
         this.commentsView.setVisibility(this.selectedTab != TAB_COMMENTS ? 8 : 0);
@@ -6443,7 +6797,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
                 this.f$0.openProfile(mid);
             }
         });
-        this.relatedView.setOnSwipeListener(new PlayerOverlay$$ExternalSyntheticLambda8(this));
+        this.relatedView.setOnSwipeListener(tabSwipeListener());
         this.relatedView.setOnContentScrollListener(new PlayerOverlay$$ExternalSyntheticLambda11(this));
         this.contentHost.addView(this.relatedView, 0, new FrameLayout.LayoutParams(-1, -1));
         this.relatedView.setVisibility(this.selectedTab != TAB_RELATED ? 8 : 0);

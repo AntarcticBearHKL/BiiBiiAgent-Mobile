@@ -79,7 +79,7 @@ final class DynamicPostRow extends FrameLayout {
         setClickable(true);
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(1);
-        linearLayout.setPadding(0, dp(10.0f), 0, dp(10.0f));
+        linearLayout.setPadding(0, dp(14.0f), 0, dp(12.0f));
         addView(linearLayout, new FrameLayout.LayoutParams(-1, -2));
         this.separator = new View(context);
         this.separator.setBackgroundColor(NativeTheme.commentSeparator(context));
@@ -91,7 +91,7 @@ final class DynamicPostRow extends FrameLayout {
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(0);
         header.setGravity(16);
-        header.setMinimumHeight(dp(54.0f));
+        header.setMinimumHeight(dp(50.0f));
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(-1, -2);
         headerParams.leftMargin = dp(10.0f);
         headerParams.rightMargin = dp(10.0f);
@@ -110,8 +110,9 @@ final class DynamicPostRow extends FrameLayout {
         header.addView(this.avatar, new LinearLayout.LayoutParams(dp(42.0f), dp(42.0f)));
         this.author = new TextView(context);
         this.author.setTextColor(NativeTheme.foreground(context));
-        this.author.setTextSize(2, 13.0f);
+        this.author.setTextSize(2, 14.0f);
         this.author.setTypeface(NativeTheme.titleTypeface());
+        this.author.setLetterSpacing(0.02f);
         this.author.setSingleLine(true);
         this.author.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams authorParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
@@ -119,7 +120,7 @@ final class DynamicPostRow extends FrameLayout {
         header.addView(this.author, authorParams);
         this.time = new TextView(context);
         this.time.setTextColor(NativeTheme.tertiary(context));
-        this.time.setTextSize(2, 11.0f);
+        this.time.setTextSize(2, 11.5f);
         this.time.setTypeface(NativeTheme.bodyTypeface());
         this.time.setGravity(8388629);
         this.time.setSingleLine(true);
@@ -128,18 +129,19 @@ final class DynamicPostRow extends FrameLayout {
         header.addView(this.time, timeParams);
         this.text = new TextView(context);
         this.text.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-352321536));
-        this.text.setTextSize(2, 14.0f);
+        this.text.setTextSize(2, 15.0f);
         this.text.setTypeface(NativeTheme.bodyTypeface());
-        NativeTheme.applyIosLineHeight(this.text, 21.0f);
+        this.text.setLetterSpacing(0.012f);
+        NativeTheme.applyIosLineHeight(this.text, 25.0f);
         this.text.setVisibility(8);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-1, -2);
-        textParams.topMargin = dp(12.0f);
+        textParams.topMargin = dp(13.0f);
         textParams.leftMargin = dp(10.0f);
         textParams.rightMargin = dp(10.0f);
         linearLayout.addView(this.text, textParams);
         this.media = new CommentsPanelView.ImageStrip(context);
         LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(-1, -2);
-        mediaParams.topMargin = dp(12.0f);
+        mediaParams.topMargin = dp(13.0f);
         mediaParams.leftMargin = dp(10.0f);
         mediaParams.rightMargin = dp(10.0f);
         linearLayout.addView(this.media, mediaParams);
@@ -155,7 +157,7 @@ final class DynamicPostRow extends FrameLayout {
         this.videoCard.setClipToOutline(false);
         this.videoCard.setVisibility(8);
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(-1, -2);
-        videoParams.topMargin = dp(12.0f);
+        videoParams.topMargin = dp(14.0f);
         videoParams.leftMargin = dp(10.0f);
         videoParams.rightMargin = dp(10.0f);
         linearLayout.addView(this.videoCard, videoParams);
@@ -189,23 +191,24 @@ final class DynamicPostRow extends FrameLayout {
         coverHost.addView(this.videoDuration, durationParams);
         this.videoTitle = new TextView(context);
         this.videoTitle.setTextColor(NativeTheme.foreground(context));
-        this.videoTitle.setTextSize(2, 14.0f);
-        this.videoTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.videoTitle.setTextSize(2, 14.5f);
+        this.videoTitle.setTypeface(NativeTheme.titleTypeface());
+        this.videoTitle.setLetterSpacing(0.01f);
         this.videoTitle.setMaxLines(2);
         this.videoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        NativeTheme.applyIosLineHeight(this.videoTitle, 16.0f);
+        NativeTheme.applyIosLineHeight(this.videoTitle, 21.0f);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(8.0f);
-        titleParams.bottomMargin = dp(8.0f);
+        titleParams.topMargin = dp(9.0f);
+        titleParams.bottomMargin = dp(4.0f);
         this.videoCard.addView(this.videoTitle, titleParams);
         this.articleCard = new LinearLayout(context);
         this.articleCard.setOrientation(0);
         this.articleCard.setGravity(16);
-        this.articleCard.setPadding(dp(8.0f), dp(8.0f), dp(8.0f), dp(8.0f));
+        this.articleCard.setPadding(dp(9.0f), dp(9.0f), dp(9.0f), dp(9.0f));
         this.articleCard.setBackground(NativeTheme.rounded(NativeTheme.surface(context), NativeTheme.videoCornerRadius(context)));
         this.articleCard.setVisibility(8);
-        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(-1, dp(84.0f));
-        articleParams.topMargin = dp(12.0f);
+        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(-1, dp(88.0f));
+        articleParams.topMargin = dp(14.0f);
         articleParams.leftMargin = dp(10.0f);
         articleParams.rightMargin = dp(10.0f);
         linearLayout.addView(this.articleCard, articleParams);
@@ -229,18 +232,19 @@ final class DynamicPostRow extends FrameLayout {
         this.articleTag = new TextView(context);
         this.articleTag.setText("专栏");
         this.articleTag.setTextColor(NativeTheme.navBlue(context));
-        this.articleTag.setTextSize(2, 10.5f);
+        this.articleTag.setTextSize(2, 11.0f);
         this.articleTag.setTypeface(NativeTheme.titleTypeface());
         articleText.addView(this.articleTag);
         this.articleTitle = new TextView(context);
         this.articleTitle.setTextColor(NativeTheme.foreground(context));
-        this.articleTitle.setTextSize(2, 14.0f);
-        this.articleTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.articleTitle.setTextSize(2, 14.5f);
+        this.articleTitle.setTypeface(NativeTheme.titleTypeface());
+        this.articleTitle.setLetterSpacing(0.01f);
         this.articleTitle.setMaxLines(2);
         this.articleTitle.setEllipsize(TextUtils.TruncateAt.END);
-        NativeTheme.applyIosLineHeight(this.articleTitle, 16.0f);
+        NativeTheme.applyIosLineHeight(this.articleTitle, 21.0f);
         LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(-1, -2);
-        articleTitleParams.topMargin = dp(3.0f);
+        articleTitleParams.topMargin = dp(4.0f);
         articleText.addView(this.articleTitle, articleTitleParams);
         this.sharedCard = new DynamicSharedCard(context, new DynamicSharedCard.OnVideo() {
         final DynamicPostRow f$0 = DynamicPostRow.this; // from class: com.biibiagent.app.DynamicPostRow$$ExternalSyntheticLambda2
@@ -263,7 +267,7 @@ final class DynamicPostRow extends FrameLayout {
         });
         this.sharedCard.setVisibility(8);
         LinearLayout.LayoutParams sharedParams = new LinearLayout.LayoutParams(-1, -2);
-        sharedParams.topMargin = dp(12.0f);
+        sharedParams.topMargin = dp(14.0f);
         sharedParams.leftMargin = dp(10.0f);
         sharedParams.rightMargin = dp(10.0f);
         linearLayout.addView(this.sharedCard, sharedParams);
@@ -271,7 +275,7 @@ final class DynamicPostRow extends FrameLayout {
         footer.setOrientation(0);
         footer.setGravity(16);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
-        footerParams.topMargin = dp(14.0f);
+        footerParams.topMargin = dp(16.0f);
         footerParams.leftMargin = dp(10.0f);
         footerParams.rightMargin = dp(10.0f);
         linearLayout.addView(footer, footerParams);
@@ -340,9 +344,9 @@ final class DynamicPostRow extends FrameLayout {
         ImageView icon = new ImageView(getContext());
         icon.setImageResource(iconRes);
         icon.setColorFilter(NativeTheme.tertiary(getContext()));
-        group.addView(icon, new LinearLayout.LayoutParams(dp(14.0f), dp(14.0f)));
+        group.addView(icon, new LinearLayout.LayoutParams(dp(15.0f), dp(15.0f)));
         count.setTextColor(NativeTheme.tertiary(getContext()));
-        count.setTextSize(2, 11.0f);
+        count.setTextSize(2, 12.0f);
         count.setTypeface(NativeTheme.bodyTypeface());
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(-2, -2);
         countParams.leftMargin = dp(5.0f);
@@ -352,7 +356,7 @@ final class DynamicPostRow extends FrameLayout {
 
     private LinearLayout.LayoutParams statParams() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
-        params.rightMargin = dp(18.0f);
+        params.rightMargin = dp(20.0f);
         return params;
     }
 

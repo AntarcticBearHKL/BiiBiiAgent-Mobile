@@ -60,7 +60,7 @@ final class DynamicSharedCard extends LinearLayout {
         this.onArticle = onArticle;
         this.onLink = onLink;
         setOrientation(1);
-        setPadding(dp(10.0f), dp(10.0f), dp(10.0f), dp(10.0f));
+        setPadding(dp(12.0f), dp(12.0f), dp(12.0f), dp(12.0f));
         setBackground(NativeTheme.rounded(NativeTheme.surface(context), dp(12.0f)));
         this.header = new LinearLayout(context);
         this.header.setOrientation(0);
@@ -73,8 +73,9 @@ final class DynamicSharedCard extends LinearLayout {
         this.header.addView(this.avatar, new LinearLayout.LayoutParams(dp(22.0f), dp(22.0f)));
         this.author = new TextView(context);
         this.author.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-788529152));
-        this.author.setTextSize(2, 13.0f);
+        this.author.setTextSize(2, 13.5f);
         this.author.setTypeface(NativeTheme.titleTypeface());
+        this.author.setLetterSpacing(0.02f);
         this.author.setSingleLine(true);
         this.author.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams authorParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
@@ -83,23 +84,24 @@ final class DynamicSharedCard extends LinearLayout {
         TextView tag = new TextView(context);
         tag.setText("原动态");
         tag.setTextColor(NativeTheme.tertiary(context));
-        tag.setTextSize(2, 10.5f);
+        tag.setTextSize(2, 11.0f);
         tag.setTypeface(NativeTheme.titleTypeface());
         this.header.addView(tag);
         this.text = new TextView(context);
         this.text.setTextColor((NativeTheme.foreground(context) & ViewCompat.MEASURED_SIZE_MASK) | (-620756992));
-        this.text.setTextSize(2, 14.0f);
+        this.text.setTextSize(2, 14.5f);
         this.text.setTypeface(NativeTheme.bodyTypeface());
-        NativeTheme.applyIosLineHeight(this.text, 20.0f);
+        this.text.setLetterSpacing(0.012f);
+        NativeTheme.applyIosLineHeight(this.text, 23.0f);
         this.text.setMaxLines(8);
         this.text.setEllipsize(TextUtils.TruncateAt.END);
         this.text.setVisibility(8);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(-1, -2);
-        textParams.topMargin = dp(8.0f);
+        textParams.topMargin = dp(10.0f);
         addView(this.text, textParams);
         this.media = new CommentsPanelView.ImageStrip(context);
         LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(-1, -2);
-        mediaParams.topMargin = dp(8.0f);
+        mediaParams.topMargin = dp(10.0f);
         addView(this.media, mediaParams);
         this.mediaAction = new CommentsPanelView.ImageAction() {
             @Override // com.biibiagent.app.CommentsPanelView.ImageAction
@@ -111,7 +113,7 @@ final class DynamicSharedCard extends LinearLayout {
         this.videoBox.setOrientation(1);
         this.videoBox.setVisibility(8);
         LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(-1, -2);
-        videoParams.topMargin = dp(8.0f);
+        videoParams.topMargin = dp(10.0f);
         addView(this.videoBox, videoParams);
         this.videoBox.setOnClickListener(new View.OnClickListener() {
         final DynamicSharedCard f$0 = DynamicSharedCard.this; // from class: com.biibiagent.app.DynamicSharedCard$$ExternalSyntheticLambda0
@@ -150,22 +152,23 @@ final class DynamicSharedCard extends LinearLayout {
         coverHost.addView(this.videoDuration, durationParams);
         this.videoTitle = new TextView(context);
         this.videoTitle.setTextColor(NativeTheme.foreground(context));
-        this.videoTitle.setTextSize(2, 14.0f);
-        this.videoTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.videoTitle.setTextSize(2, 14.5f);
+        this.videoTitle.setTypeface(NativeTheme.titleTypeface());
+        this.videoTitle.setLetterSpacing(0.01f);
         this.videoTitle.setMaxLines(2);
         this.videoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        NativeTheme.applyIosLineHeight(this.videoTitle, 16.0f);
+        NativeTheme.applyIosLineHeight(this.videoTitle, 21.0f);
         LinearLayout.LayoutParams videoTitleParams = new LinearLayout.LayoutParams(-1, -2);
-        videoTitleParams.topMargin = dp(6.0f);
+        videoTitleParams.topMargin = dp(8.0f);
         this.videoBox.addView(this.videoTitle, videoTitleParams);
         this.articleBox = new LinearLayout(context);
         this.articleBox.setOrientation(0);
         this.articleBox.setGravity(16);
-        this.articleBox.setPadding(dp(6.0f), dp(4.0f), dp(6.0f), dp(4.0f));
+        this.articleBox.setPadding(dp(8.0f), dp(6.0f), dp(8.0f), dp(6.0f));
         this.articleBox.setBackground(NativeTheme.rounded(NativeTheme.background(context), dp(8.0f)));
         this.articleBox.setVisibility(8);
-        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(-1, dp(68.0f));
-        articleParams.topMargin = dp(8.0f);
+        LinearLayout.LayoutParams articleParams = new LinearLayout.LayoutParams(-1, dp(74.0f));
+        articleParams.topMargin = dp(10.0f);
         addView(this.articleBox, articleParams);
         this.articleBox.setOnClickListener(new View.OnClickListener() {
         final DynamicSharedCard f$0 = DynamicSharedCard.this; // from class: com.biibiagent.app.DynamicSharedCard$$ExternalSyntheticLambda1
@@ -187,23 +190,24 @@ final class DynamicSharedCard extends LinearLayout {
         this.articleTag = new TextView(context);
         this.articleTag.setText("专栏");
         this.articleTag.setTextColor(NativeTheme.navBlue(context));
-        this.articleTag.setTextSize(2, 10.5f);
+        this.articleTag.setTextSize(2, 11.0f);
         this.articleTag.setTypeface(NativeTheme.titleTypeface());
         articleText.addView(this.articleTag);
         this.articleTitle = new TextView(context);
         this.articleTitle.setTextColor(NativeTheme.foreground(context));
-        this.articleTitle.setTextSize(2, 14.0f);
-        this.articleTitle.setTypeface(NativeTheme.bodyTypeface());
+        this.articleTitle.setTextSize(2, 14.5f);
+        this.articleTitle.setTypeface(NativeTheme.titleTypeface());
+        this.articleTitle.setLetterSpacing(0.01f);
         this.articleTitle.setMaxLines(2);
         this.articleTitle.setEllipsize(TextUtils.TruncateAt.END);
-        NativeTheme.applyIosLineHeight(this.articleTitle, 16.0f);
+        NativeTheme.applyIosLineHeight(this.articleTitle, 21.0f);
         LinearLayout.LayoutParams articleTitleParams = new LinearLayout.LayoutParams(-1, -2);
-        articleTitleParams.topMargin = dp(2.0f);
+        articleTitleParams.topMargin = dp(3.0f);
         articleText.addView(this.articleTitle, articleTitleParams);
         this.emptyLabel = new TextView(context);
         this.emptyLabel.setText("原动态已失效");
         this.emptyLabel.setTextColor(NativeTheme.secondary(context));
-        this.emptyLabel.setTextSize(2, 11.0f);
+        this.emptyLabel.setTextSize(2, 11.5f);
         this.emptyLabel.setVisibility(8);
         addView(this.emptyLabel, new LinearLayout.LayoutParams(-1, -2));
     }

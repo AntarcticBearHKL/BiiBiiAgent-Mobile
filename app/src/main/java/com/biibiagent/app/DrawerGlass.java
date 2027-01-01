@@ -12,11 +12,11 @@ final class DrawerGlass {
     private DrawerGlass() {
     }
 
-    /** Rounded top clip with a solid fallback tint and deliberately no stroke. */
+    /** Rounded top clip with a solid sheet color and deliberately no stroke. */
     static GradientDrawable clipBackground(Context context) {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(NativeTheme.drawerSheet(context));
-        float radius = NativeTheme.dp(context, 18.0f);
+        background.setColor(NativeTheme.drawerSheet(context, NativeTheme.isDark(context)));
+        float radius = NativeTheme.dp(context, 28.0f);
         background.setCornerRadii(new float[]{radius, radius, radius, radius, 0.0f, 0.0f, 0.0f, 0.0f});
         return background;
     }
@@ -34,9 +34,8 @@ final class DrawerGlass {
     }
 
     /**
-     * Wrap bottom-drawer dialog content with a blurred backdrop that matches the
-     * measured content height (kept at 1px during measure so it never stretches a
-     * wrap-content sheet to the whole window).
+     * Wrap bottom-drawer dialog content in the same solid sheet used by the
+     * shared AI drawer: pure surface color, 28dp top corners, no blur/frost.
      */
     static FrameLayout wrapSheet(Context context, View content) {
         FrameLayout frame = new FrameLayout(context);
@@ -45,21 +44,7 @@ final class DrawerGlass {
         frame.setClipToOutline(true);
         // Elevation casts a rounded outer shadow that follows the rounded outline.
         frame.setElevation(NativeTheme.dp(context, 10.0f));
-        final FrostedBackdropView blur = backdrop(context);
-        frame.addView(blur, new FrameLayout.LayoutParams(-1, 1));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -2));
-        frame.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override
-            public void onLayoutChange(View v, int left, int top, int right, int bottom,
-                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
-                View backdrop = frame.getChildAt(0);
-                if (backdrop == null || frame.getHeight() <= 0) return;
-                if (backdrop.getLayoutParams().height != frame.getHeight()) {
-                    backdrop.getLayoutParams().height = frame.getHeight();
-                    backdrop.requestLayout();
-                }
-            }
-        });
         return frame;
     }
 

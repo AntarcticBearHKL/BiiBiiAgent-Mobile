@@ -98,6 +98,18 @@ class ChatDrawerOverlay extends FrameLayout {
 
     interface PromptContext {
         String pageKey();
+
+        default String newChatTabLabel() { return ""; }
+
+        default String newChatTitle() { return ""; }
+
+        default String newChatDescription() { return ""; }
+
+        default String newChatHint() { return ""; }
+
+        default String[] newChatPrompts() { return null; }
+
+        default String turnContext() { return ""; }
     }
 
     interface Host {
@@ -212,6 +224,8 @@ class ChatDrawerOverlay extends FrameLayout {
     private FrameLayout historyNewWrap;
     private FrostedInputBox historyNewInputBox;
     private EditText historyNewInput;
+    private TextView historyNewTitleView;
+    private TextView historyNewDescView;
     private TextView historyNewSend;
     private LinearLayout historyNewPresetsHost;
     private String[] historyNewPrompts = new String[0];
@@ -1454,9 +1468,35 @@ class ChatDrawerOverlay extends FrameLayout {
         if (this.historyNewInput == null) return;
         String key = this.promptContext == null ? "" : this.promptContext.pageKey();
         if (key == null) key = "";
+        String tabLabel = this.promptContext == null ? "" : this.promptContext.newChatTabLabel();
+        if (tabLabel == null) tabLabel = "";
+        if (this.historyTabNew != null) {
+            String previous = String.valueOf(this.historyTabNew.label.getText());
+            String shown = tabLabel.isEmpty() ? "新建对话" : tabLabel;
+            if (!shown.equals(previous)) {
+                this.historyTabNew.label.setText(shown);
+                this.historyTabNew.setContentDescription(shown);
+                updateHistoryCategoryTabs();
+            }
+        }
+        String customTitle = this.promptContext == null ? "" : this.promptContext.newChatTitle();
+        if (this.historyNewTitleView != null) {
+            this.historyNewTitleView.setText(customTitle == null || customTitle.isEmpty() ? "让 AI 帮你" : customTitle);
+        }
+        String customDesc = this.promptContext == null ? "" : this.promptContext.newChatDescription();
+        if (this.historyNewDescView != null) {
+            this.historyNewDescView.setText(customDesc == null || customDesc.isEmpty()
+                    ? "从你的首页推荐和观看习惯出发，选一个开始，或直接在下面提问。"
+                    : customDesc);
+        }
         String hint;
         String[] prompts;
-        if ("dynamic".equals(key)) {
+        String customHint = this.promptContext == null ? "" : this.promptContext.newChatHint();
+        String[] customPrompts = this.promptContext == null ? null : this.promptContext.newChatPrompts();
+        if (customPrompts != null && customPrompts.length > 0) {
+            hint = customHint == null || customHint.isEmpty() ? "输入你想问的问题…" : customHint;
+            prompts = customPrompts;
+        } else if ("dynamic".equals(key)) {
             hint = "例如：总结今天关注的动态…";
             prompts = new String[]{"总结今天关注的动态", "看看关注 UP 主的新投稿", "有没有值得点进去的动态", "帮我筛选关注列表里的热门内容"};
         } else if ("favorites".equals(key)) {
@@ -1555,25 +1595,25 @@ class ChatDrawerOverlay extends FrameLayout {
         kicker.setLetterSpacing(0.06f);
         wrap.addView(kicker, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView title = new TextView(context);
-        title.setText("让 AI 帮你");
-        title.setTextColor(NativeTheme.foreground(context, isDark()));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
-        title.setTypeface(NativeTheme.titleTypeface());
-        title.setLetterSpacing(-0.02f);
+        this.historyNewTitleView = new TextView(context);
+        this.historyNewTitleView.setText("让 AI 帮你");
+        this.historyNewTitleView.setTextColor(NativeTheme.foreground(context, isDark()));
+        this.historyNewTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+        this.historyNewTitleView.setTypeface(NativeTheme.titleTypeface());
+        this.historyNewTitleView.setLetterSpacing(-0.02f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
         titleLp.topMargin = dp(6);
-        wrap.addView(title, titleLp);
+        wrap.addView(this.historyNewTitleView, titleLp);
 
-        TextView desc = new TextView(context);
-        desc.setText("从你的首页推荐和观看习惯出发，选一个开始，或直接在下面提问。");
-        desc.setTextColor(drawerMuted());
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        desc.setTypeface(NativeTheme.bodyTypeface());
-        desc.setLineSpacing(dp(2f), 1.35f);
+        this.historyNewDescView = new TextView(context);
+        this.historyNewDescView.setText("从你的首页推荐和观看习惯出发，选一个开始，或直接在下面提问。");
+        this.historyNewDescView.setTextColor(drawerMuted());
+        this.historyNewDescView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        this.historyNewDescView.setTypeface(NativeTheme.bodyTypeface());
+        this.historyNewDescView.setLineSpacing(dp(2f), 1.35f);
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(-1, -2);
         descLp.topMargin = dp(5);
-        wrap.addView(desc, descLp);
+        wrap.addView(this.historyNewDescView, descLp);
         return wrap;
     }
 
@@ -1618,6 +1658,8 @@ class ChatDrawerOverlay extends FrameLayout {
             setMode(MODE_CHAT, true);
         }
         try {
+            String turnContext = this.promptContext == null ? "" : this.promptContext.turnContext();
+            engine.setTurnContext(turnContext == null ? "" : turnContext);
             engine.send(text);
         } catch (Throwable error) {
             Toast.makeText(context, AgentEngine.messageOf(error), Toast.LENGTH_SHORT).show();

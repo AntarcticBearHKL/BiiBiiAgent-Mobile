@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -71,6 +72,19 @@ final class VideoListView extends FrameLayout {
     private final TextView spaceSign;
     private final TextView spaceUid;
     private final TextView status;
+    private SpaceQuickBar spaceQuickBar;
+    private String spaceDisplayName = "";
+    private ScrollView spaceDynamicScroll;
+    private LinearLayout spaceDynamicRows;
+    private TextView spaceDynamicStatus;
+    private final ArrayList<DynamicItem> spaceDynamicItems = new ArrayList<>();
+    private String spaceDynamicOffset = "";
+    private boolean spaceDynamicHasMore = true;
+    private boolean spaceDynamicLoading = false;
+    private int spaceDynamicGeneration = 0;
+    private boolean spaceShowingDynamic = false;
+    private String spaceDynamicFilter = "video";
+    private boolean destroyed = false;
 
     enum Mode {
         FOLLOWING,
@@ -130,7 +144,7 @@ final class VideoListView extends FrameLayout {
             this.spaceHeader.setClipToOutline(true);
             this.spaceHeader.setElevation(NativeTheme.dp(context, 8.0f));
             FrameLayout.LayoutParams headerParams = new FrameLayout.LayoutParams(
-                -1, statusBar(context) + NativeTheme.dp(context, 158.0f));
+                -1, statusBar(context) + NativeTheme.dp(context, 112.0f));
             this.spaceHeader.setVisibility(8);
             addView(this.spaceHeader, headerParams);
 
@@ -354,9 +368,11 @@ final class VideoListView extends FrameLayout {
         addView(this.status, statusParams);
         if (mode == Mode.SPACE) {
             int side = NativeTheme.dp(context, 10.0f);
-            int topGap = statusBar(context) + NativeTheme.dp(context, 158.0f);
-            this.list.setPadding(side, topGap, side, NativeTheme.dp(context, 112.0f) + navigationBar(context));
-            buildSortDock();
+            int topGap = statusBar(context) + NativeTheme.dp(context, 112.0f);
+            int peek = SpaceQuickBar.peekHeightPx(context);
+            this.list.setPadding(side, topGap, side, peek + NativeTheme.dp(context, 16.0f));
+            setupSpaceDynamicFeed(context, topGap, peek);
+            setupSpaceQuickBar(context);
             this.spaceHeader.bringToFront();
         }
         load();
@@ -548,6 +564,7 @@ final class VideoListView extends FrameLayout {
         }
         final boolean forward = "click".equals(next);
         this.order = next;
+        updateSpaceQuickBar();
         this.generation++;
         final int expectedGeneration = this.generation;
         this.loading = false;
@@ -569,6 +586,377 @@ final class VideoListView extends FrameLayout {
                     load();
                 }
             }).start();
+    }
+
+    private void setupSpaceQuickBar(Context context) {
+        SpaceQuickBar bar = new SpaceQuickBar(context);
+        this.spaceQuickBar = bar;
+        addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        bar.setListener(new SpaceQuickBar.Listener() {
+            @Override // com.biibiagent.app.SpaceQuickBar.Listener
+            public void onSelectContent(boolean dynamic) {
+                if (dynamic) {
+                    showSpaceDynamics();
+                } else {
+                    showSpaceVideos();
+                }
+            }
+
+            @Override // com.biibiagent.app.SpaceQuickBar.Listener
+            public void onSelectSort(String nextOrder) {
+                if (VideoListView.this.mode == Mode.SPACE && !VideoListView.this.spaceShowingDynamic) {
+                    VideoListView.this.setOrder(nextOrder);
+                }
+            }
+
+            @Override // com.biibiagent.app.SpaceQuickBar.Listener
+            public void onSelectDynamicFilter(String filter) {
+                if (VideoListView.this.mode == Mode.SPACE && VideoListView.this.spaceShowingDynamic) {
+                    VideoListView.this.setSpaceDynamicFilter(filter);
+                }
+            }
+
+            @Override // com.biibiagent.app.SpaceQuickBar.Listener
+            public void onOpenAi() {
+                if (VideoListView.this.destroyed) return;
+                if (VideoListView.this.getContext() instanceof MainActivity) {
+                    ((MainActivity) VideoListView.this.getContext()).openSpaceAi(
+                        VideoListView.this, VideoListView.this.mid, VideoListView.this.spaceDisplayName);
+                }
+            }
+        });
+        updateSpaceQuickBar();
+    }
+
+    private void updateSpaceQuickBar() {
+        if (this.spaceQuickBar != null) {
+            this.spaceQuickBar.setState(this.spaceShowingDynamic, this.order, this.spaceDynamicFilter);
+        }
+    }
+
+    void setSpaceQuickBarHidden(boolean hidden) {
+        if (this.spaceQuickBar == null) return;
+        this.spaceQuickBar.animate().cancel();
+        this.spaceQuickBar.setAlpha(1.0f);
+        this.spaceQuickBar.setVisibility(hidden ? GONE : VISIBLE);
+    }
+
+    void showSpaceQuickBar() {
+        setSpaceQuickBarHidden(false);
+    }
+
+    String spaceDisplayName() {
+        return this.spaceDisplayName == null || this.spaceDisplayName.isEmpty() ? "UP 主" : this.spaceDisplayName;
+    }
+
+    private String shortSpaceVideoTitle() {
+        VideoItem latest = this.adapter == null ? null : this.adapter.itemAt(0);
+        String title = latest == null || latest.title == null ? "" : latest.title.trim();
+        if (title.isEmpty()) return "";
+        if (title.length() > 14) return title.substring(0, 14).trim() + "…";
+        return title;
+    }
+
+    /** Suggested UP AI questions, adapted to the videos and dynamics this page has loaded. */
+    String[] spaceAiPrompts() {
+        String name = spaceDisplayName();
+        ArrayList<String> prompts = new ArrayList<>();
+        String latestTitle = shortSpaceVideoTitle();
+        if (!latestTitle.isEmpty()) {
+            prompts.add("总结《" + latestTitle + "》讲了什么");
+        } else {
+            prompts.add("总结一下" + name + "最近在做什么");
+        }
+        prompts.add("按主题给 " + name + " 的投稿分个类");
+        if (this.adapter != null && this.adapter.getItemCount() >= 2) {
+            prompts.add("从 " + name + " 的投稿里推荐 3 个值得补的");
+        } else {
+            prompts.add("结合最近动态，推荐 3 个值得看的视频");
+        }
+        if (!this.spaceDynamicItems.isEmpty()) {
+            prompts.add("TA 最新一条动态在聊什么");
+        } else {
+            prompts.add("帮我给 " + name + " 写一条礼貌的合作私信");
+        }
+        return prompts.toArray(new String[0]);
+    }
+
+    String spaceAiHint() {
+        String latestTitle = shortSpaceVideoTitle();
+        if (!latestTitle.isEmpty()) {
+            return "例如：总结《" + latestTitle + "》的重点…";
+        }
+        return "例如：总结一下" + spaceDisplayName() + "最近在做什么…";
+    }
+
+    /** Turn-scoped system context for AI chats opened from this UP's page. */
+    String spaceAiContext() {
+        String name = spaceDisplayName();
+        StringBuilder sb = new StringBuilder();
+        sb.append("当前页面是 B 站 UP 主「").append(name).append("」的主页（mid=").append(this.mid).append("）");
+        if (this.spaceFollower > 0L) sb.append("，粉丝数 ").append(this.spaceFollower);
+        sb.append("。用户说“TA / 他 / 这个 UP 主”时都指这位 UP 主。");
+        ArrayList<String> titles = new ArrayList<>();
+        if (this.adapter != null) {
+            for (int i = 0; i < Math.min(3, this.adapter.getItemCount()); i += 1) {
+                VideoItem video = this.adapter.itemAt(i);
+                if (video == null || video.title == null || video.title.trim().isEmpty()) continue;
+                titles.add("《" + video.title.trim() + "》");
+            }
+        }
+        if (!titles.isEmpty()) {
+            sb.append("主页已加载的近期投稿：").append(TextUtils.join("、", titles)).append("。");
+        }
+        ArrayList<String> dynamicSnippets = new ArrayList<>();
+        for (int i = 0; i < this.spaceDynamicItems.size() && dynamicSnippets.size() < 2; i += 1) {
+            DynamicItem item = this.spaceDynamicItems.get(i);
+            if (item == null) continue;
+            String snippet = item.text == null ? "" : item.text.replace('\n', ' ').trim();
+            if (snippet.isEmpty() && item.video != null && item.video.title != null) {
+                snippet = "分享了视频《" + item.video.title + "》";
+            }
+            if (snippet.isEmpty()) continue;
+            if (snippet.length() > 42) snippet = snippet.substring(0, 42) + "…";
+            dynamicSnippets.add(snippet);
+        }
+        if (!dynamicSnippets.isEmpty()) {
+            sb.append("主页已加载的最新动态：").append(TextUtils.join("；", dynamicSnippets)).append("。");
+        }
+        sb.append("回答时优先调用工具核实 TA 的真实数据：up_info(mid=").append(this.mid)
+            .append(")、up_videos(mid=").append(this.mid)
+            .append(")、dynamic(mid=").append(this.mid)
+            .append(")；需要看视频内容时用 open_video / 视频分析工具；用户明确要求关注、收藏或发私信时再用 follow / favorite / dm_send 等操作工具。不要编造数据。");
+        return sb.toString();
+    }
+
+    private void setupSpaceDynamicFeed(Context context, int topGap, int peek) {
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setPadding(NativeTheme.dp(context, 8.0f), topGap,
+                NativeTheme.dp(context, 8.0f), peek + NativeTheme.dp(context, 14.0f));
+        LinearLayout rows = new LinearLayout(context);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(rows, new FrameLayout.LayoutParams(-1, -2));
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override // android.view.View.OnScrollChangeListener
+            public void onScrollChange(View view, int scrollX, int scrollY, int oldScrollX, int oldScrollY) {
+                if (!VideoListView.this.spaceShowingDynamic || VideoListView.this.spaceDynamicLoading
+                    || !VideoListView.this.spaceDynamicHasMore) {
+                    return;
+                }
+                View child = scroll.getChildAt(0);
+                if (child != null && scrollY + scroll.getHeight() >= child.getHeight() - NativeTheme.dp(getContext(), 320.0f)) {
+                    loadSpaceDynamicPage();
+                }
+            }
+        });
+        this.spaceDynamicScroll = scroll;
+        this.spaceDynamicRows = rows;
+        scroll.setVisibility(GONE);
+        addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView state = new TextView(context);
+        state.setTextColor(NativeTheme.secondary(context));
+        state.setTextSize(2, 11.5f);
+        state.setGravity(Gravity.CENTER);
+        state.setVisibility(GONE);
+        addView(state, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        this.spaceDynamicStatus = state;
+    }
+
+    private void showSpaceDynamics() {
+        if (this.spaceShowingDynamic || this.spaceDynamicScroll == null) return;
+        this.spaceShowingDynamic = true;
+        this.list.setVisibility(GONE);
+        this.status.setVisibility(GONE);
+        this.spaceDynamicScroll.setVisibility(VISIBLE);
+        updateSpaceQuickBar();
+        if (this.spaceDynamicItems.isEmpty() && !this.spaceDynamicLoading) {
+            loadSpaceDynamicPage();
+        } else {
+            updateSpaceDynamicState();
+            ensureSpaceDynamicPageFills();
+        }
+    }
+
+    private void setSpaceDynamicFilter(String filter) {
+        String next = "image".equals(filter) ? "image" : "video";
+        if (next.equals(this.spaceDynamicFilter)) return;
+        this.spaceDynamicFilter = next;
+        updateSpaceQuickBar();
+        rebuildSpaceDynamicRows();
+        updateSpaceDynamicState();
+        ensureSpaceDynamicPageFills();
+        if (this.spaceDynamicScroll != null) this.spaceDynamicScroll.scrollTo(0, 0);
+    }
+
+    private void ensureSpaceDynamicPageFills() {
+        if (!this.spaceShowingDynamic || this.spaceDynamicLoading || !this.spaceDynamicHasMore) return;
+        if (this.spaceDynamicRows != null && this.spaceDynamicRows.getChildCount() > 0) return;
+        loadSpaceDynamicPage();
+    }
+
+    private static boolean spaceDynamicIsVideo(DynamicItem item) {
+        if (item == null) return false;
+        if (item.video != null) return true;
+        return item.shared != null && item.shared.video != null;
+    }
+
+    private boolean matchesSpaceDynamicFilter(DynamicItem item) {
+        boolean video = spaceDynamicIsVideo(item);
+        return "video".equals(this.spaceDynamicFilter) ? video : !video;
+    }
+
+    private void rebuildSpaceDynamicRows() {
+        if (this.spaceDynamicRows == null) return;
+        this.spaceDynamicRows.removeAllViews();
+        for (int i = 0; i < this.spaceDynamicItems.size(); i += 1) {
+            DynamicItem item = this.spaceDynamicItems.get(i);
+            if (matchesSpaceDynamicFilter(item)) appendSpaceDynamicRow(item);
+        }
+    }
+
+    private void showSpaceVideos() {
+        if (!this.spaceShowingDynamic) return;
+        this.spaceShowingDynamic = false;
+        if (this.spaceDynamicScroll != null) this.spaceDynamicScroll.setVisibility(GONE);
+        if (this.spaceDynamicStatus != null) this.spaceDynamicStatus.setVisibility(GONE);
+        this.list.setVisibility(VISIBLE);
+        updateSpaceQuickBar();
+        if (this.adapter.getItemCount() == 0 && !this.loading) {
+            load();
+        }
+    }
+
+    private void updateSpaceDynamicState() {
+        if (this.spaceDynamicStatus == null) return;
+        if (this.spaceDynamicItems.isEmpty()) {
+            this.spaceDynamicStatus.setText("TA 还没有发布动态");
+            this.spaceDynamicStatus.setVisibility(VISIBLE);
+        } else if (this.spaceDynamicRows != null && this.spaceDynamicRows.getChildCount() == 0
+                && !this.spaceDynamicLoading && !this.spaceDynamicHasMore) {
+            this.spaceDynamicStatus.setText("video".equals(this.spaceDynamicFilter) ? "没有视频动态" : "没有图文动态");
+            this.spaceDynamicStatus.setVisibility(VISIBLE);
+        } else {
+            this.spaceDynamicStatus.setVisibility(GONE);
+        }
+    }
+
+    private void showSpaceDynamicState(String message) {
+        if (this.spaceDynamicStatus == null) return;
+        this.spaceDynamicStatus.setText(message == null ? "" : message);
+        this.spaceDynamicStatus.setVisibility(VISIBLE);
+    }
+
+    private void appendSpaceDynamicRow(DynamicItem item) {
+        if (item == null || this.spaceDynamicRows == null) return;
+        DynamicPostRow row = new DynamicPostRow(getContext(), new DynamicPostRow.OnOpen() {
+            @Override // com.biibiagent.app.DynamicPostRow.OnOpen
+            public void open(DynamicItem dynamicItem, View source) {
+                if (dynamicItem != null && dynamicItem.video != null && VideoListView.this.onOpen != null) {
+                    VideoListView.this.onOpen.open(dynamicItem.video, source);
+                }
+            }
+        }, new DynamicPostRow.OnVideo() {
+            @Override // com.biibiagent.app.DynamicPostRow.OnVideo
+            public void open(VideoItem videoItem, View source) {
+                if (videoItem != null && VideoListView.this.onOpen != null) {
+                    VideoListView.this.onOpen.open(videoItem, source);
+                }
+            }
+        }, new DynamicPostRow.OnProfile() {
+            @Override // com.biibiagent.app.DynamicPostRow.OnProfile
+            public void open(long targetMid) {
+            }
+        }, new DynamicPostRow.OnArticle() {
+            @Override // com.biibiagent.app.DynamicPostRow.OnArticle
+            public void open(long articleId, String title) {
+            }
+        }, new DynamicPostRow.OnLink() {
+            @Override // com.biibiagent.app.DynamicPostRow.OnLink
+            public void open(String url, String title) {
+            }
+        });
+        row.bind(item, true);
+        this.spaceDynamicRows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void loadSpaceDynamicPage() {
+        if (this.destroyed || this.spaceDynamicLoading || !this.spaceDynamicHasMore || this.extras == null) {
+            return;
+        }
+        this.spaceDynamicLoading = true;
+        final int token = this.spaceDynamicGeneration;
+        final String requestOffset = this.spaceDynamicOffset;
+        if (this.spaceDynamicItems.isEmpty()) {
+            showSpaceDynamicState("正在加载动态…");
+        }
+        try {
+            this.pool.execute(new Runnable() {
+                @Override // java.lang.Runnable
+                public void run() {
+                    JSONObject result = null;
+                    try {
+                        result = VideoListView.this.extras.spaceDynamic(VideoListView.this.mid, requestOffset);
+                    } catch (Throwable ignored) {
+                    }
+                    final JSONObject value = result;
+                    VideoListView.this.main.post(new Runnable() {
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            if (VideoListView.this.destroyed || token != VideoListView.this.spaceDynamicGeneration) {
+                                return;
+                            }
+                            VideoListView.this.spaceDynamicLoading = false;
+                            if (value == null || !value.optBoolean("ok", false)) {
+                                if (VideoListView.this.spaceDynamicItems.isEmpty()) {
+                                    showSpaceDynamicState(value != null ? value.optString("error", "动态加载失败") : "动态加载失败");
+                                } else {
+                                    VideoListView.this.spaceDynamicHasMore = false;
+                                }
+                                return;
+                            }
+                            JSONArray array = value.optJSONArray("items");
+                            if (array != null) {
+                                for (int i = 0; i < array.length(); i += 1) {
+                                    JSONObject row = array.optJSONObject(i);
+                                    if (row == null) continue;
+                                    DynamicItem item = DynamicItem.from(row);
+                                    VideoListView.this.spaceDynamicItems.add(item);
+                                    if (matchesSpaceDynamicFilter(item)) appendSpaceDynamicRow(item);
+                                }
+                            }
+                            String nextOffset = value.optString("offset", "");
+                            boolean more = value.optBoolean("hasMore", false);
+                            if (more && !nextOffset.isEmpty() && !nextOffset.equals(requestOffset)) {
+                                VideoListView.this.spaceDynamicOffset = nextOffset;
+                                VideoListView.this.spaceDynamicHasMore = true;
+                            } else {
+                                VideoListView.this.spaceDynamicHasMore = false;
+                            }
+                            updateSpaceDynamicState();
+                            if (VideoListView.this.spaceShowingDynamic && VideoListView.this.spaceDynamicHasMore
+                                && !VideoListView.this.spaceDynamicItems.isEmpty() && VideoListView.this.spaceDynamicScroll != null) {
+                                View child = VideoListView.this.spaceDynamicScroll.getChildAt(0);
+                                if (child != null && child.getHeight() <= VideoListView.this.spaceDynamicScroll.getHeight()) {
+                                    VideoListView.this.main.postDelayed(new Runnable() {
+                                        @Override // java.lang.Runnable
+                                        public void run() {
+                                            loadSpaceDynamicPage();
+                                        }
+                                    }, 80L);
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+        } catch (Throwable error) {
+            this.spaceDynamicLoading = false;
+            showSpaceDynamicState("动态加载失败");
+        }
     }
 
     private static int statusBar(Context context) {
@@ -690,7 +1078,8 @@ final class VideoListView extends FrameLayout {
         }
         this.spaceFaceUrl = face;
         this.spaceFollower = follower;
-        this.spaceName.setText(name.isEmpty() ? "UP 主" : name);
+        this.spaceDisplayName = name.isEmpty() ? "UP 主" : name;
+        this.spaceName.setText(this.spaceDisplayName);
         this.spaceUid.setText("UID " + this.mid);
         this.spaceSign.setText(sign);
         this.spaceSign.setVisibility(sign.isEmpty() ? 8 : 0);
@@ -849,16 +1238,30 @@ final class VideoListView extends FrameLayout {
         this.page = 1;
         this.dynamicOffset = "";
         this.dynamicDone = false;
-        load();
+        this.spaceDynamicGeneration++;
+        this.spaceDynamicLoading = false;
+        this.spaceDynamicOffset = "";
+        this.spaceDynamicHasMore = true;
+        this.spaceDynamicItems.clear();
+        if (this.spaceDynamicRows != null) this.spaceDynamicRows.removeAllViews();
+        if (this.spaceDynamicStatus != null) this.spaceDynamicStatus.setVisibility(GONE);
+        if (this.mode == Mode.SPACE && this.spaceShowingDynamic) {
+            loadSpaceDynamicPage();
+        } else {
+            load();
+        }
     }
 
     void destroy() {
+        this.destroyed = true;
+        this.spaceDynamicGeneration++;
         if (this.sortAnimator != null) {
             this.sortAnimator.cancel();
             this.sortAnimator = null;
         }
         if (this.sortIndicator != null) this.sortIndicator.animate().cancel();
         if (this.list != null) this.list.animate().cancel();
+        if (this.spaceQuickBar != null) this.spaceQuickBar.animate().cancel();
         this.pool.shutdownNow();
     }
 }

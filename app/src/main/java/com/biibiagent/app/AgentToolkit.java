@@ -2189,7 +2189,8 @@ final class AgentToolkit {
     private AgentModels.ToolOutcome dynamic(JSONObject args) throws Exception {
         int limit = clamp(args.optInt("limit", 10), 1, 30);
         String offset = s(args, "offset", "");
-        JSONObject value = extras.dynamicFeed(offset, "", false);
+        long mid = args.optLong("mid", 0L);
+        JSONObject value = mid > 0L ? extras.spaceDynamic(mid, offset) : extras.dynamicFeed(offset, "", false);
         if (value == null || !value.optBoolean("ok", false)) {
             throw new IllegalStateException("读取动态失败：" + (value == null ? "接口无响应" : s(value, "error", "接口无响应")));
         }
@@ -2225,7 +2226,8 @@ final class AgentToolkit {
         out.put("offset", s(value, "offset", ""));
         out.put("has_more", value.optBoolean("hasMore", false));
         out.put("items", items);
-        return outcome(out, "动态 · " + items.length() + " 条");
+        if (mid > 0L) out.put("up_mid", mid);
+        return outcome(out, (mid > 0L ? "UP 动态 · " : "动态 · ") + items.length() + " 条");
     }
 
     private AgentModels.ToolOutcome messages() throws Exception {

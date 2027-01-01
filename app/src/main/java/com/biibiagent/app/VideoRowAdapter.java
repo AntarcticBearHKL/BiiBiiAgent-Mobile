@@ -72,6 +72,11 @@ final class VideoRowAdapter extends RecyclerView.Adapter<VideoRowAdapter.Holder>
         return this.items.size();
     }
 
+    VideoItem itemAt(int position) {
+        if (position < 0 || position >= this.items.size()) return null;
+        return this.items.get(position);
+    }
+
     static final class Holder extends RecyclerView.ViewHolder {
         final VideoRowView row;
 

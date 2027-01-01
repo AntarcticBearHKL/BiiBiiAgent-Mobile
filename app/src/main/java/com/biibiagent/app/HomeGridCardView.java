@@ -1,14 +1,18 @@
 package com.biibiagent.app;
 
-import android.app.AlertDialog;
 import android.content.Context;
-import android.content.DialogInterface;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,6 +40,7 @@ final class HomeGridCardView extends LinearLayout {
     private final TextView duration;
     private VideoItem item;
     private OnFeedback onFeedback;
+    private SideLyingDialog feedbackDialog;
     final FrameLayout mediaHost;
     private Runnable onOpen;
     private final TextView owner;
@@ -95,30 +100,10 @@ final class HomeGridCardView extends LinearLayout {
         durationParams.rightMargin = NativeTheme.dp(context, 8.0f);
         durationParams.bottomMargin = NativeTheme.dp(context, 6.0f);
         media.addView(this.duration, durationParams);
-        TextView more = new TextView(context);
-        more.setText("\u22EE");
-        more.setTextColor(-1);
-        more.setTextSize(2, 19.0f);
-        more.setTypeface(NativeTheme.titleTypeface());
-        more.setShadowLayer(3.0f, 1.0f, 1.0f, -872415232);
-        more.setGravity(17);
-        more.setIncludeFontPadding(false);
-        more.setContentDescription("更多操作");
-        FrameLayout.LayoutParams moreParams = new FrameLayout.LayoutParams(
-            NativeTheme.dp(context, 30.0f), NativeTheme.dp(context, 30.0f));
-        moreParams.gravity = 8388661;
-        moreParams.topMargin = NativeTheme.dp(context, 6.0f);
-        moreParams.rightMargin = NativeTheme.dp(context, 6.0f);
-        more.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showFeedbackMenu();
-            }
-        });
-        media.addView(more, moreParams);
         setOnLongClickListener(new OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                v.performHapticFeedback(1);
                 showFeedbackMenu();
                 return true;
             }
@@ -185,6 +170,13 @@ final class HomeGridCardView extends LinearLayout {
             @Override // android.view.View.OnAttachStateChangeListener
             public final void onViewDetachedFromWindow(View view) {
                 coverLoading = false;
+                if (feedbackDialog != null) {
+                    try {
+                        if (feedbackDialog.isShowing()) feedbackDialog.dismiss();
+                    } catch (Throwable ignored) {
+                    }
+                    feedbackDialog = null;
+                }
             }
         });
     }
@@ -201,25 +193,268 @@ final class HomeGridCardView extends LinearLayout {
         this.onFeedback = listener;
     }
 
+    private int dp(float value) {
+        return NativeTheme.dp(getContext(), value);
+    }
+
+    private static int navigationBarHeight(Context context) {
+        int id = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
+    }
+
+    private View feedbackRow(int iconRes, String titleText, String subtitleText,
+                             int accent, int accentSoft, int textColor, int text2, int text3,
+                             final Runnable action) {
+        Context context = getContext();
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14.0f), 0, dp(12.0f), 0);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FB7299), null, null));
+
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(accent);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setPadding(dp(9.0f), dp(9.0f), dp(9.0f), dp(9.0f));
+        icon.setBackground(NativeTheme.rounded(accentSoft, dp(12.0f)));
+        row.addView(icon, new LinearLayout.LayoutParams(dp(40.0f), dp(40.0f)));
+
+        LinearLayout texts = new LinearLayout(context);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        textsLp.leftMargin = dp(12.0f);
+        row.addView(texts, textsLp);
+
+        TextView title = new TextView(context);
+        title.setText(titleText);
+        title.setTextColor(textColor);
+        title.setTextSize(2, 14.5f);
+        title.setTypeface(NativeTheme.titleTypeface());
+        title.setIncludeFontPadding(false);
+        title.setSingleLine(true);
+        texts.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView subtitle = new TextView(context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(text2);
+        subtitle.setTextSize(2, 11.5f);
+        subtitle.setTypeface(NativeTheme.bodyTypeface());
+        subtitle.setIncludeFontPadding(false);
+        subtitle.setSingleLine(true);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.topMargin = dp(4.0f);
+        texts.addView(subtitle, subLp);
+
+        ImageView chevron = new ImageView(context);
+        chevron.setImageResource(R.drawable.ic_mock_chevron);
+        chevron.setColorFilter(text3);
+        chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        row.addView(chevron, new LinearLayout.LayoutParams(dp(16.0f), dp(16.0f)));
+
+        row.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tap(v);
+                action.run();
+            }
+        });
+        return row;
+    }
+
     private void showFeedbackMenu() {
         if (this.item == null || this.onFeedback == null) return;
+        final Context context = getContext();
         final VideoItem target = this.item;
-        String[] options = {"不感兴趣（减少相似内容）", "不想看此 UP 主"};
-        try {
-            new AlertDialog.Builder(getContext())
-                .setTitle(target.title)
-                .setItems(options, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        OnFeedback listener = onFeedback;
-                        if (listener != null) {
-                            listener.onFeedback(target, which == 0 ? 1 : 4);
-                        }
-                    }
-                })
-                .show();
-        } catch (Throwable ignored) {
+        if (this.feedbackDialog != null) {
+            try {
+                if (this.feedbackDialog.isShowing()) this.feedbackDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            this.feedbackDialog = null;
         }
+        final boolean dark = NativeTheme.isDark(context);
+        final int surface = NativeTheme.drawerSheet(context);
+        final int line = NativeTheme.hairline(context);
+        final int textColor = NativeTheme.foreground(context);
+        final int text2 = NativeTheme.secondary(context);
+        final int text3 = NativeTheme.tertiary(context);
+        final int accent = NativeTheme.TAB_PINK;
+        final int accentSoft = dark ? 0x26FB7299 : 0xFFFFECF1;
+        final int rowSurface = NativeTheme.card(context);
+        final int soft = dark ? 0xFF1C1C1E : 0xFFF7F7F8;
+        final int track = dark ? 0x40FFFFFF : 0x26000000;
+
+        final SideLyingDialog dialog = new SideLyingDialog(context, android.R.style.Theme_Translucent_NoTitleBar);
+        this.feedbackDialog = dialog;
+
+        final LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setClickable(true);
+        sheet.setPadding(dp(10.0f), dp(8.0f), dp(10.0f), dp(12.0f) + navigationBarHeight(context));
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(surface);
+        sheetBg.setCornerRadii(new float[]{dp(24.0f), dp(24.0f), dp(24.0f), dp(24.0f), 0, 0, 0, 0});
+        sheetBg.setStroke(Math.max(1, dp(0.6f)), line);
+        sheet.setBackground(sheetBg);
+
+        final boolean[] closed = {false};
+        final Runnable close = new Runnable() {
+            @Override
+            public void run() {
+                if (closed[0]) return;
+                closed[0] = true;
+                if (sheet.getParent() instanceof DrawerDragRoot) {
+                    ((DrawerDragRoot) sheet.getParent()).dismissAnimated();
+                } else {
+                    try {
+                        dialog.dismiss();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        };
+
+        View grip = new View(context);
+        grip.setBackground(NativeTheme.rounded(track, dp(2.0f)));
+        LinearLayout.LayoutParams gripLp = new LinearLayout.LayoutParams(dp(34.0f), dp(4.0f));
+        gripLp.gravity = Gravity.CENTER_HORIZONTAL;
+        gripLp.topMargin = dp(2.0f);
+        gripLp.bottomMargin = dp(10.0f);
+        sheet.addView(grip, gripLp);
+
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(10.0f), 0, dp(10.0f), dp(12.0f));
+        TextView title = new TextView(context);
+        title.setText("不感兴趣");
+        title.setTextColor(textColor);
+        title.setTextSize(2, 16.0f);
+        title.setTypeface(NativeTheme.boldTypeface());
+        title.setIncludeFontPadding(false);
+        header.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        TextView subtitle = new TextView(context);
+        subtitle.setText("选一个原因，首页会少推这类内容");
+        subtitle.setTextColor(text2);
+        subtitle.setTextSize(2, 12.0f);
+        subtitle.setTypeface(NativeTheme.bodyTypeface());
+        subtitle.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(-1, -2);
+        subtitleLp.topMargin = dp(6.0f);
+        header.addView(subtitle, subtitleLp);
+        sheet.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout group = new LinearLayout(context);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setPadding(0, dp(3.0f), 0, dp(3.0f));
+        GradientDrawable groupBg = NativeTheme.rounded(rowSurface, dp(16.0f));
+        groupBg.setStroke(Math.max(1, dp(0.6f)), line);
+        group.setBackground(groupBg);
+        group.setClipToOutline(true);
+
+        final Runnable pickHide = new Runnable() {
+            @Override
+            public void run() {
+                if (feedbackDialog == dialog) feedbackDialog = null;
+                close.run();
+                OnFeedback listener = onFeedback;
+                if (listener != null) listener.onFeedback(target, 1);
+            }
+        };
+        group.addView(feedbackRow(R.drawable.ic_feedback_hide, "不感兴趣", "减少相似内容推荐",
+                accent, accentSoft, textColor, text2, text3, pickHide), new LinearLayout.LayoutParams(-1, dp(70.0f)));
+
+        View divider = new View(context);
+        divider.setBackgroundColor(line);
+        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.5f)));
+        dividerLp.leftMargin = dp(66.0f);
+        dividerLp.rightMargin = dp(14.0f);
+        group.addView(divider, dividerLp);
+
+        final Runnable pickMuteUp = new Runnable() {
+            @Override
+            public void run() {
+                if (feedbackDialog == dialog) feedbackDialog = null;
+                close.run();
+                OnFeedback listener = onFeedback;
+                if (listener != null) listener.onFeedback(target, 4);
+            }
+        };
+        group.addView(feedbackRow(R.drawable.ic_feedback_mute_up, "不想看此 UP 主", "减少该 UP 主的内容推荐",
+                accent, accentSoft, textColor, text2, text3, pickMuteUp), new LinearLayout.LayoutParams(-1, dp(70.0f)));
+
+        LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(-1, -2);
+        groupLp.leftMargin = dp(2.0f);
+        groupLp.rightMargin = dp(2.0f);
+        sheet.addView(group, groupLp);
+
+        TextView cancel = new TextView(context);
+        cancel.setText("取消");
+        cancel.setTextColor(text2);
+        cancel.setTextSize(2, 13.5f);
+        cancel.setTypeface(NativeTheme.titleTypeface());
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(NativeTheme.rounded(soft, dp(13.0f)));
+        cancel.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Haptics.tap(v);
+                close.run();
+            }
+        });
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, dp(46.0f));
+        cancelLp.topMargin = dp(10.0f);
+        cancelLp.leftMargin = dp(2.0f);
+        cancelLp.rightMargin = dp(2.0f);
+        sheet.addView(cancel, cancelLp);
+
+        final DrawerDragRoot root = new DrawerDragRoot(context, sheet, null, new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (dialog.isShowing()) dialog.dismiss();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        root.setBackgroundColor(dark ? 0x99000000 : 0x66000000);
+        root.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                close.run();
+            }
+        });
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -2);
+        sheetLp.gravity = Gravity.BOTTOM;
+        root.addView(sheet, sheetLp);
+        sheet.setTranslationY(context.getResources().getDisplayMetrics().heightPixels);
+
+        dialog.setOnDismissListener(d -> {
+            if (this.feedbackDialog == dialog) this.feedbackDialog = null;
+        });
+        dialog.setContentView(root);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setDimAmount(0.0f);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+            window.setStatusBarColor(0);
+            window.setNavigationBarColor(0);
+            window.getDecorView().setSystemUiVisibility(1792);
+            window.setLayout(-1, -1);
+        }
+        dialog.setOnBack(close);
+        dialog.show();
+        if (window != null) window.setLayout(-1, -1);
+        root.post(new Runnable() {
+            @Override
+            public void run() {
+                root.animateIn();
+            }
+        });
     }
 
     void setItem(VideoItem value, Runnable open) {
@@ -248,6 +483,10 @@ final class HomeGridCardView extends LinearLayout {
         this.coverOriginalUrl = value.pic == null ? "" : value.pic;
         this.cover43Url = value.pic43 == null ? "" : value.pic43;
         loadCover(coverUrl(this.coverOriginalUrl, this.cover43Url), 0);
+        // With auto-play off, warm the 16:9 poster in memory so the player can show it immediately.
+        if (!PlaybackSettings.autoPlay(getContext())) {
+            PosterPreloadCache.preload(getContext(), this.coverOriginalUrl);
+        }
     }
 
     static String coverUrl(String pic, String pic43) {

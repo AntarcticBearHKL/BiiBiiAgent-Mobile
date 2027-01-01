@@ -635,6 +635,42 @@ final class BiliExtras {
         return out;
     }
 
+    /** UP-space dynamics: text, image grids, video shares, articles and forwards. */
+    JSONObject spaceDynamic(long mid, String offset) {
+        JSONObject out = new JSONObject();
+        try {
+            StringBuilder url = new StringBuilder(
+                "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid=")
+                .append(mid)
+                .append("&features=itemOpusStyle");
+            if (offset != null && !offset.isEmpty()) {
+                url.append("&offset=").append(URLEncoder.encode(offset, "UTF-8"));
+            }
+            JSONObject json = fetch(url.toString());
+            int code = json.optInt("code", -1);
+            if (code != 0) return apiFailure(code, json.optString("message", "动态接口不可用"));
+            JSONObject data = json.optJSONObject("data");
+            JSONArray list = data == null ? null : data.optJSONArray("items");
+            JSONArray items = new JSONArray();
+            if (list != null) {
+                for (int i = 0; i < list.length(); i += 1) {
+                    JSONObject item = list.optJSONObject(i);
+                    if (item == null) continue;
+                    JSONObject row = dynamicRow(item);
+                    if (row != null) items.put(row);
+                }
+            }
+            out.put("ok", true);
+            out.put("items", items);
+            String nextOffset = data == null ? "" : data.optString("offset", "");
+            out.put("offset", nextOffset);
+            out.put("hasMore", data != null && data.optBoolean("has_more", !nextOffset.isEmpty()));
+        } catch (Throwable error) {
+            out = error(error);
+        }
+        return out;
+    }
+
     JSONObject messages(int page, String filter) {
         if (!cookies.loggedIn()) return needLogin("登录后查看消息");
         JSONObject out = new JSONObject();

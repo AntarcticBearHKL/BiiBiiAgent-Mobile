@@ -169,6 +169,9 @@ final class FeedView extends FrameLayout {
         void onBackgroundPrepare(VideoItem videoItem, int qn);
 
         void onBackgroundPrepareCancel();
+
+        /** Frictionless cruise started/stopped; the host may hold the display's high refresh rate. */
+        default void onFrictionlessChanged(boolean active) {}
     }
 
     FeedView(final Context context, final BiliApi api, BiliExtras extras, CookieStore cookies, final Host host) {
@@ -1639,6 +1642,7 @@ final class FeedView extends FrameLayout {
         this.frictionlessMonitoring = false;
         this.frictionlessLocked = true;
         this.frictionlessActive = true;
+        if (this.host != null) this.host.onFrictionlessChanged(true);
         this.frictionlessStartSpeed = start;
         this.frictionlessCruiseSpeed = cruise;
         this.frictionlessElapsed = 0.0;
@@ -1657,6 +1661,7 @@ final class FeedView extends FrameLayout {
         }
         this.frictionlessMonitoring = true;
         this.frictionlessLocked = false;
+        if (this.host != null) this.host.onFrictionlessChanged(true);
         long now = System.currentTimeMillis();
         this.frictionlessStartAt = now;
         this.frictionlessLastAt = now;
@@ -1702,6 +1707,7 @@ final class FeedView extends FrameLayout {
         this.frictionlessMonitoring = false;
         this.frictionlessLocked = true;
         this.frictionlessActive = true;
+        if (this.host != null) this.host.onFrictionlessChanged(true);
         this.frictionlessLoadAttempts = 0;
         this.frictionlessRemainder = 0.0f;
         // Hand off on the exact frame after the last fling movement. The first
@@ -1794,6 +1800,10 @@ final class FeedView extends FrameLayout {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    boolean isFrictionlessActive() {
+        return this.frictionlessActive || this.frictionlessMonitoring || this.frictionlessPending;
+    }
+
     public void stopFrictionless(boolean restartPreview) {
         boolean wasActive = this.frictionlessActive || this.frictionlessMonitoring || this.frictionlessPending;
         this.frictionlessActive = false;
@@ -1811,6 +1821,7 @@ final class FeedView extends FrameLayout {
         this.main.removeCallbacks(this.monitorTick);
         Choreographer.getInstance().removeFrameCallback(this.driveFrame);
         if (wasActive) {
+            if (this.host != null) this.host.onFrictionlessChanged(false);
             this.main.postDelayed(new FeedView$$ExternalSyntheticLambda7(this), 180L);
             if (restartPreview) {
                 this.main.postDelayed(new Runnable() {

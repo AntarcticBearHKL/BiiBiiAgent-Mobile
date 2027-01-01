@@ -34,7 +34,10 @@ final class RelatedView extends FrameLayout {
     private float swipeDownX;
     private float swipeDownY;
     private boolean swipeHorizontal;
-    private IntConsumer swipeListener;
+    private float swipeLastX;
+    private long swipeLastAt;
+    private float swipeVelocityX;
+    private TabSwipeListener swipeListener;
     private boolean swipeTracking;
 
     interface Listener {
@@ -127,7 +130,7 @@ final class RelatedView extends FrameLayout {
         this.listener = value;
     }
 
-    void setOnSwipeListener(IntConsumer value) {
+    void setOnSwipeListener(TabSwipeListener value) {
         this.swipeListener = value;
     }
 
@@ -135,12 +138,28 @@ final class RelatedView extends FrameLayout {
         this.scrollListener = value;
     }
 
+    private void trackSwipeVelocity(MotionEvent event) {
+        long now = event.getEventTime();
+        // Raw X: the host translates this view while dragging, so local getX() would feed back into itself.
+        float x = event.getRawX();
+        long dt = now - this.swipeLastAt;
+        if (dt > 0) {
+            float instant = (x - this.swipeLastX) / (dt / 1000.0f);
+            this.swipeVelocityX = (this.swipeVelocityX * 0.3f) + (0.7f * instant);
+        }
+        this.swipeLastX = x;
+        this.swipeLastAt = now;
+    }
+
     @Override // android.view.ViewGroup
     public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case 0:
-                this.swipeDownX = event.getX();
+                this.swipeDownX = event.getRawX();
                 this.swipeDownY = event.getY();
+                this.swipeLastX = this.swipeDownX;
+                this.swipeLastAt = event.getEventTime();
+                this.swipeVelocityX = 0.0f;
                 this.swipeTracking = true;
                 this.swipeHorizontal = false;
                 return false;
@@ -170,14 +189,20 @@ final class RelatedView extends FrameLayout {
         switch (event.getActionMasked()) {
             case 1:
             case 3:
-                float dx = event.getX() - this.swipeDownX;
-                if (Math.abs(dx) > NativeTheme.dp(this.context, 40.0f) && this.swipeListener != null) {
-                    this.swipeListener.accept(dx < 0.0f ? 1 : -1);
+                trackSwipeVelocity(event);
+                float dx = event.getRawX() - this.swipeDownX;
+                boolean cancelled = event.getActionMasked() == 3;
+                if (this.swipeListener != null) {
+                    this.swipeListener.onTabSwipeEnd(dx, this.swipeVelocityX, cancelled);
                 }
                 this.swipeHorizontal = false;
                 this.swipeTracking = false;
                 return true;
             case 2:
+                trackSwipeVelocity(event);
+                if (this.swipeListener != null) {
+                    this.swipeListener.onTabSwipeDrag(event.getRawX() - this.swipeDownX, this.swipeVelocityX);
+                }
                 return true;
             default:
                 return true;
