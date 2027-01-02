@@ -415,7 +415,8 @@ final class DanmakuView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$loadAttempt$4(final long targetCid, final int token, final int attempt) {
-        final JSONObject result = this.api.danmaku(targetCid);
+        JSONObject snapshot = OfflineSnapshot.danmaku(targetCid);
+        final JSONObject result = snapshot != null ? snapshot : this.api.danmaku(targetCid);
         post(new Runnable() {
         final DanmakuView f$0 = DanmakuView.this; // from class: com.biibiagent.app.DanmakuView$$ExternalSyntheticLambda6
             @Override // java.lang.Runnable

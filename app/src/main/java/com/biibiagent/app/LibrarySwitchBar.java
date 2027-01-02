@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -30,14 +31,14 @@ final class LibrarySwitchBar extends LinearLayout {
         bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         bg.setStroke(Math.max(1, NativeTheme.dp(context, 0.6f)), NativeTheme.hairline(context));
         setBackground(bg);
-        setPadding(dp(10), dp(8), dp(10), dp(10) + navigationBar(context));
+        setPadding(dp(10), 0, dp(10), dp(10) + navigationBar(context));
+        FrameLayout gripWrap = new FrameLayout(context);
         View grip = new View(context);
-        grip.setBackground(NativeTheme.rounded(NativeTheme.isDark(context) ? 0x40FFFFFF : 0x26000000, dp(2)));
-        LayoutParams glp = new LayoutParams(dp(36), dp(4));
-        glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.topMargin = dp(6);
-        glp.bottomMargin = dp(8);
-        addView(grip, glp);
+        grip.setBackground(NativeTheme.rounded(NativeTheme.isDark(context) ? 0x40FFFFFF : 0x2E111827, dp(2)));
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(
+            dp(64), dp(4.5f), Gravity.CENTER);
+        gripWrap.addView(grip, glp);
+        addView(gripWrap, new LayoutParams(-1, dp(28)));
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -49,7 +50,7 @@ final class LibrarySwitchBar extends LinearLayout {
         this.downloadLabel = (TextView) this.downloadItem.getChildAt(1);
         row.addView(this.watchItem, new LayoutParams(0, dp(64), 1f));
         row.addView(this.downloadItem, new LayoutParams(0, dp(64), 1f));
-        addView(row, new LayoutParams(-1, dp(68)));
+        addView(row, new LayoutParams(-1, dp(66)));
         this.watchItem.setOnClickListener(v -> {
             Haptics.tap(v);
             if (listener != null) listener.onSelect("watch_later");

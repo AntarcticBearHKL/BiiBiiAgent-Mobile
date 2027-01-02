@@ -243,6 +243,7 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         }
         this.extras = new BiliExtras(this.cookies, this.api);
         VideoDownloadManager.init(this, this.api, this.extras, this.cookies);
+        OfflineSnapshot.init(this);
         if (this.cookies != null && this.cookies.loggedIn()) {
             try {
                 String telemetryUser = this.cookies.get("DedeUserID");
@@ -1003,8 +1004,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
         if (this.root == null) {
             return;
         }
-        boolean reserve = this.overlay == null && this.myView == null && !hasModuleOverlay() && this.currentTabIndex != 3 && (this.feed == null || !this.feed.isSearchOpen());
-        boolean onFeed = this.currentView == this.feed && this.feed != null;
+        boolean fullscreenPage = hasFullscreenPage();
+        boolean reserve = this.overlay == null && this.myView == null && !hasModuleOverlay()
+            && !fullscreenPage && this.currentTabIndex != 3
+            && (this.feed == null || !this.feed.isSearchOpen());
+        boolean onFeed = !fullscreenPage && this.currentView == this.feed && this.feed != null;
         if (!reserve || (onFeed && !PlaybackSettings.searchSwipe(this))) {
             NativeTheme.allowSystemEdgeGestures(this.root);
         } else {
@@ -2478,7 +2482,11 @@ public final class MainActivity extends Activity implements FeedView.Host, MyVie
                     view.destroy();
                 } catch (Throwable ignored) {
                 }
-                showPersistentDrawer();
+                if (overlay == null && (currentView != feed || currentTabIndex != 0)) {
+                    showTab(0);
+                } else {
+                    showPersistentDrawer();
+                }
                 refreshSystemEdgeGestures();
                 refreshHomeStatusBar();
                 refreshPageOrientation();

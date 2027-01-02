@@ -3258,6 +3258,13 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         this.connecting = true;
         this.mediaRequested = false;
         showLoading("1/5 获取播放地址");
+        if (this.item.offlineDir != null && !this.item.offlineDir.isEmpty()) {
+            JSONObject local = OfflineSnapshot.localPlay(this.item.offlineDir);
+            if (local != null) {
+                lambda$loadQuality$19(token, local);
+                return;
+            }
+        }
         if (!forceRefresh && this.item.epId <= 0) {
             JSONObject fast = this.api.cachedPlayQuality(this.item, qn);
             if (fast != null) {
@@ -6506,7 +6513,7 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$loadPages$35(String bvid, final int token) {
-        JSONObject info = this.extras.videoInfo(bvid);
+        JSONObject info = OfflineSnapshot.videoInfo(this.extras, bvid);
         JSONArray array = info == null ? null : info.optJSONArray("pages");
         final ArrayList<VideoPage> values = new ArrayList<>();
         if (array != null) {
@@ -7226,11 +7233,6 @@ final class PlayerOverlay extends FrameLayout implements PlaybackOrientation.Lis
         // restores the shared drawer for the page underneath.
         if (this.chatDrawer != null) {
             try { this.chatDrawer.cancelPeekDragPreview(); } catch (Throwable ignored) {}
-            try {
-                if (this.chatDrawer instanceof GlassTabBarView) {
-                    ((GlassTabBarView) this.chatDrawer).setHidden(true, false);
-                }
-            } catch (Throwable ignored) {}
         }
         this.arAskHalfScreenPending = false;
         this.arCaptureToken++;

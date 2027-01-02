@@ -72,7 +72,7 @@ final class CacheManager {
             return String.format(Locale.CHINA, "%.2f GB", bytes / (1024.0d * MB));
         }
         if (bytes >= MB) {
-            return String.format(Locale.CHINA, "%.1f MB", bytes / (1024.0d * MB));
+            return String.format(Locale.CHINA, "%.1f MB", bytes / (double) MB);
         }
         return String.format(Locale.CHINA, "%.0f KB", bytes / 1024.0d);
     }

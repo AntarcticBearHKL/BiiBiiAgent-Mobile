@@ -1580,8 +1580,14 @@ final class FeedView extends FrameLayout {
         this.searchOpen = false;
         this.host.onSearchVisibility(false);
         float width = getWidth();
-        // Close back toward the edge the panel entered from.
+        // Close back toward the edge the panel entered from. A system edge
+        // gesture closes toward the edge it came from, not across the screen.
         float target = this.searchFromLeft ? -width : width;
+        if (swipeEdge == 0) {
+            target = -width;
+        } else if (swipeEdge == 1) {
+            target = width;
+        }
         Log.i("BiiBiiAgentBack", "closeSearch edge=" + swipeEdge + " target=" + target);
         if (animate) {
             this.searchView.animate().translationX(target).setDuration(220L).withEndAction(new Runnable() {

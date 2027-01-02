@@ -42,7 +42,7 @@ import org.json.JSONObject;
 /* JADX INFO: loaded from: classes3.dex */
 final class CookieStore {
     private static final MediaType FORM = MediaType.parse("application/x-www-form-urlencoded; charset=UTF-8");
-    private static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS).retryOnConnectionFailure(true).connectionPool(new ConnectionPool(10, 5, TimeUnit.MINUTES)).protocols(Collections.singletonList(Protocol.HTTP_1_1)).dns(RobustDns.get()).eventListenerFactory(new NetworkTrace.Factory("api")).build();
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS).retryOnConnectionFailure(true).connectionPool(new ConnectionPool(64, 5, TimeUnit.MINUTES)).protocols(Collections.singletonList(Protocol.HTTP_1_1)).dns(RobustDns.get()).eventListenerFactory(new NetworkTrace.Factory("api")).build();
     private static final String KEY_BUVID = "buvid";
     private static final String KEY_COOKIES = "cookies";
     private static final String PREFS = "biibiagent_native";
@@ -59,8 +59,8 @@ final class CookieStore {
     private final SharedPreferences prefs;
 
     static {
-        HTTP.dispatcher().setMaxRequests(64);
-        HTTP.dispatcher().setMaxRequestsPerHost(10);
+        HTTP.dispatcher().setMaxRequests(128);
+        HTTP.dispatcher().setMaxRequestsPerHost(32);
     }
 
     static void resetNetwork() {
@@ -308,7 +308,7 @@ final class CookieStore {
         return out;
     }
 
-    void absorbSetCookies(Map<String, List<String>> fields) {
+    synchronized void absorbSetCookies(Map<String, List<String>> fields) {
         if (fields == null) {
             return;
         }

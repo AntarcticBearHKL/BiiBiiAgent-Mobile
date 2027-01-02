@@ -416,6 +416,18 @@ final class BiliExtras {
         return out;
     }
 
+    JSONObject removeWatchLater(VideoItem item) {
+        if (!canWrite()) return needLogin("请先登录");
+        if (item == null || item.aid <= 0L) return error(new IllegalArgumentException("缺少 aid"));
+        try {
+            JSONObject json = post("https://api.bilibili.com/x/v2/history/toview/del",
+                form("aid", String.valueOf(item.aid), "csrf", csrf()));
+            return writeResult(json, "removed", true);
+        } catch (Throwable error) {
+            return error(error);
+        }
+    }
+
     JSONObject following(int page) {
         if (!cookies.loggedIn()) return needLogin("登录后查看关注动态");
         JSONObject out = new JSONObject();

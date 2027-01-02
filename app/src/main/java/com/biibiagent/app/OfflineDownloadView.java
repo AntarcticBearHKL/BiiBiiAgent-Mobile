@@ -41,6 +41,7 @@ final class OfflineDownloadView extends FrameLayout {
     private boolean watchLoaded;
     private String watchStatus = "";
     private int watchGeneration;
+    private boolean rebuildPosted;
 
     OfflineDownloadView(Context context, BiliExtras extras, Listener listener, String initialTab) {
         super(context);
@@ -85,7 +86,15 @@ final class OfflineDownloadView extends FrameLayout {
         this.downloadListener = new VideoDownloadManager.Listener() {
             @Override
             public void onDownloadsChanged() {
-                if ("downloads".equals(activeTab)) rebuild();
+                if (!"downloads".equals(activeTab) || rebuildPosted) return;
+                rebuildPosted = true;
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        rebuildPosted = false;
+                        if ("downloads".equals(activeTab)) rebuild();
+                    }
+                }, 200L);
             }
         };
         VideoDownloadManager manager = VideoDownloadManager.get();
@@ -229,7 +238,40 @@ final class OfflineDownloadView extends FrameLayout {
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
         mlp.topMargin = dp(4);
         info.addView(meta, mlp);
+        ImageView trash = new ImageView(context);
+        trash.setImageResource(R.drawable.ic_mock_trash);
+        trash.setColorFilter(NativeTheme.tertiary(context));
+        trash.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        trash.setPadding(dp(8), dp(8), dp(4), dp(8));
+        trash.setContentDescription("从稍后再看移除");
+        trash.setOnClickListener(v -> {
+            Haptics.tap(v);
+            removeWatchLater(item);
+        });
+        row.addView(trash, new LinearLayout.LayoutParams(dp(40), dp(40)));
         return row;
+    }
+
+    private void removeWatchLater(final VideoItem item) {
+        if (extras == null || item == null) return;
+        this.watchPool.execute(() -> {
+            JSONObject result = null;
+            try {
+                result = extras.removeWatchLater(item);
+            } catch (Throwable ignored) {
+            }
+            final JSONObject value = result;
+            this.main.post(() -> {
+                if (value != null && value.optBoolean("ok", false)) {
+                    watchItems.remove(item);
+                    watchStatus = watchItems.isEmpty() ? "还没有稍后再看的视频" : "";
+                    renderWatchLater();
+                } else {
+                    String message = value == null ? "移除失败" : value.optString("error", "移除失败");
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     /** System back inside a series submenu returns to the download list root. */
@@ -256,6 +298,7 @@ final class OfflineDownloadView extends FrameLayout {
             return;
         }
         if (!this.openSeriesKey.isEmpty()) {
+            for (int i = 0; i < tasks.size(); i += 1) manager.refreshTaskSize(tasks.get(i));
             ArrayList<VideoDownloadManager.Task> grouped = new ArrayList<>();
             for (int i = 0; i < tasks.size(); i += 1) {
                 VideoDownloadManager.Task t = tasks.get(i);
@@ -268,6 +311,9 @@ final class OfflineDownloadView extends FrameLayout {
             this.openSeriesKey = "";
         }
         ArrayList<String> renderedSeries = new ArrayList<>();
+        for (int i = 0; i < tasks.size(); i += 1) {
+            manager.refreshTaskSize(tasks.get(i));
+        }
         for (int i = 0; i < tasks.size(); i += 1) {
             VideoDownloadManager.Task t = tasks.get(i);
             if (t.seriesKey != null && !t.seriesKey.isEmpty()) {
@@ -458,7 +504,10 @@ final class OfflineDownloadView extends FrameLayout {
         else if ("paused".equals(task.status)) statusText = "已暂停 " + task.progress + "%";
         else if (!task.started) statusText = "等待中";
         else statusText = task.progress + "%";
-        String size = task.totalBytes > 0 ? " · " + CacheManager.format(task.totalBytes) : "";
+        long shown = task.isDone()
+            ? (task.totalBytes > 0L ? task.totalBytes : task.bytes)
+            : (task.bytes > 0L ? task.bytes : task.totalBytes);
+        String size = shown > 0L ? " · " + CacheManager.format(shown) : "";
         meta.setText(task.qualityLabel + " · " + statusText + size);
         meta.setTextColor("failed".equals(task.status) ? NativeTheme.TAB_PINK : NativeTheme.tertiary(context));
         meta.setTextSize(2, 10.5f);
@@ -504,6 +553,8 @@ final class OfflineDownloadView extends FrameLayout {
         item.pic = task.cover;
         item.owner = task.owner;
         item.duration = task.duration;
+        VideoDownloadManager mgr = VideoDownloadManager.get();
+        if (mgr != null) item.offlineDir = mgr.taskDirectory(task).getAbsolutePath();
         return item;
     }
 

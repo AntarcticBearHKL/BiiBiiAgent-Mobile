@@ -1674,7 +1674,7 @@ class ChatDrawerOverlay extends FrameLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(4), dp(12), dp(6));
         String[] ids = {"favorites", "watch_later", "history", "settings"};
-        String[] labels = {"收藏夹", "稍后再看", "播放历史", "设置"};
+        String[] labels = {"收藏夹", "稍后/下载", "播放历史", "设置"};
         int[] icons = {R.drawable.ic_nav_favorite, R.drawable.ic_nav_watch_later,
             R.drawable.ic_nav_history, R.drawable.ic_nav_settings};
         for (int i = 0; i < ids.length; i += 1) {

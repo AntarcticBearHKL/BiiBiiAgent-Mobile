@@ -221,7 +221,7 @@ final class RelatedView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$load$2(String bvid) {
-        final JSONObject value = this.extras.related(bvid);
+        final JSONObject value = OfflineSnapshot.related(this.extras, bvid);
         this.main.post(new Runnable() {
         final RelatedView f$0 = RelatedView.this; // from class: com.biibiagent.app.RelatedView$$ExternalSyntheticLambda0
             @Override // java.lang.Runnable

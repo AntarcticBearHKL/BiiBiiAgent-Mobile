@@ -14,6 +14,7 @@ final class VideoItem {
     String seriesTitle = "";
     int seriesIndex = 0;
     int seriesTotal = 0;
+    String offlineDir = "";
     String title = "";
     String pic = "";
     String pic43 = "";

@@ -37,12 +37,12 @@ final class SideLyingToast {
         card.setClickable(false);
         card.setFocusable(false);
         card.setElevation(dp(context, 12.0f));
-        // Orientation-mode popup uses a solid surface instead of a translucent tint.
-        GradientDrawable background = NativeTheme.rounded(NativeTheme.drawerSheet(context), dp(context, 18.0f));
+        // Orientation-mode popup uses Bilibili pink.
+        GradientDrawable background = NativeTheme.rounded(NativeTheme.TAB_PINK, dp(context, 18.0f));
         card.setBackground(background);
         TextView title = new TextView(context);
         title.setText(PlaybackOrientation.label(context, mode));
-        title.setTextColor(NativeTheme.navBlue(context));
+        title.setTextColor(0xFFFFFFFF);
         title.setTextSize(2, 16.0f);
         title.setTypeface(NativeTheme.titleTypeface());
         title.setGravity(17);
@@ -50,7 +50,7 @@ final class SideLyingToast {
         card.addView(title, new LinearLayout.LayoutParams(-2, -2));
         TextView subtitle = new TextView(context);
         subtitle.setText(PlaybackOrientation.description(context, mode));
-        subtitle.setTextColor(NativeTheme.isDark(context) ? 0xFFD8DCE6 : 0xFF4B5563);
+        subtitle.setTextColor(0xE6FFFFFF);
         subtitle.setTextSize(2, 12.0f);
         subtitle.setTypeface(NativeTheme.bodyTypeface());
         subtitle.setGravity(17);

@@ -582,7 +582,9 @@ final class CommentsPanelView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$load$4(int requestPage, int requestSort, final boolean reset, final int requestGeneration) {
-        final JSONObject value = this.extras.comments(this.aid, requestPage, requestSort, this.commentType);
+        JSONObject snapshot = OfflineSnapshot.comments(this.aid, requestPage, requestSort, this.commentType);
+        final JSONObject value = snapshot != null ? snapshot
+            : this.extras.comments(this.aid, requestPage, requestSort, this.commentType);
         this.main.post(new Runnable() {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda5
             @Override // java.lang.Runnable
@@ -1013,7 +1015,9 @@ final class CommentsPanelView extends FrameLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$fetchReplyPage$6(final long rpid, final int requestPage, final boolean expand, final boolean prefetch, final int generation, final int token) {
-        final JSONObject value = this.extras.commentsReplies(this.aid, rpid, requestPage, this.commentType);
+        JSONObject snapshot = OfflineSnapshot.commentsReplies(this.aid, rpid, requestPage, this.commentType);
+        final JSONObject value = snapshot != null ? snapshot
+            : this.extras.commentsReplies(this.aid, rpid, requestPage, this.commentType);
         this.main.post(new Runnable() {
         final CommentsPanelView f$0 = CommentsPanelView.this; // from class: com.biibiagent.app.CommentsPanelView$$ExternalSyntheticLambda0
             @Override // java.lang.Runnable
@@ -1708,6 +1712,17 @@ final class CommentsPanelView extends FrameLayout {
             }
             return Math.max(0.2f, Math.min(5.0f, value));
         }
+    }
+
+    /** Offline snapshots store downloaded avatars as file:// URIs; Glide needs a File model for those. */
+    private static Object avatarModel(String avatar) {
+        if (avatar == null || avatar.isEmpty()) return "";
+        if (avatar.startsWith("file://")) {
+            String path = Uri.parse(avatar).getPath();
+            return path == null ? "" : new File(path);
+        }
+        if (avatar.startsWith("/")) return new File(avatar);
+        return ImageGlideModule.imageHost(avatar);
     }
 
     private static final class ReplyState {
@@ -2999,7 +3014,7 @@ final class CommentsPanelView extends FrameLayout {
             if (item.avatar == null || item.avatar.isEmpty()) {
                 this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
             } else {
-                Glide.with(this).load(ImageGlideModule.imageHost(item.avatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_ARGB_8888).dontAnimate().transform(new CircleCrop()).into(this.avatar);
+                Glide.with(this).load(avatarModel(item.avatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_ARGB_8888).dontAnimate().transform(new CircleCrop()).into(this.avatar);
             }
             setOnClickListener(new View.OnClickListener() {
         final ReplyRow f$0 = ReplyRow.this; // from class: com.biibiagent.app.CommentsPanelView$ReplyRow$$ExternalSyntheticLambda0
@@ -3427,7 +3442,7 @@ final class CommentsPanelView extends FrameLayout {
                     Glide.with(this).clear(this.avatar);
                     this.avatar.setImageResource(android.R.drawable.sym_def_app_icon);
                 } else {
-                    Glide.with(this).load(ImageGlideModule.imageHost(nextAvatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_ARGB_8888).dontAnimate().transform(new CircleCrop()).into(this.avatar);
+                    Glide.with(this).load(avatarModel(nextAvatar)).override(NativeTheme.dp(getContext(), 76.0f), NativeTheme.dp(getContext(), 76.0f)).format(com.bumptech.glide.load.DecodeFormat.PREFER_ARGB_8888).dontAnimate().transform(new CircleCrop()).into(this.avatar);
                 }
             }
             this.imageStrip.setImages(item.images, item.imageRatios, false, image);

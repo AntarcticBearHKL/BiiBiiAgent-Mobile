@@ -839,7 +839,7 @@ final class PlayerDetailView extends FrameLayout implements FollowStore.Listener
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$loadDetail$8(String bvid) {
-        final JSONObject value = this.extras.videoInfo(bvid);
+        final JSONObject value = OfflineSnapshot.videoInfo(this.extras, bvid);
         this.main.post(new Runnable() {
         final PlayerDetailView f$0 = PlayerDetailView.this; // from class: com.biibiagent.app.PlayerDetailView$$ExternalSyntheticLambda20
             @Override // java.lang.Runnable
